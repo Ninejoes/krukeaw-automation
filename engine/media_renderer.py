@@ -20,13 +20,34 @@ from engine.content_writer import KruKeawPost
 VOICE_NAME = "th-TH-PremwadeeNeural"
 _LEADING_VOWELS = frozenset("เแโใไ")
 
-# (fullbody_pose, sticker_headshot_pose) pairs per beat
-BEAT_MASCOT_PAIRS = (
-    ("02_teaching.png", "05_thinking.png"),   # Hook: curious thinking + teacher pointer
-    ("01_formal.png", "04_smile_bust.png"),   # Step 1: formal explanation + big smile
-    ("02_teaching.png", "06_excited.png"),    # Step 2 / Reveal: excited answer reveal
-    ("03_casual.png", "04_smile_bust.png"),   # CTA: hoodie with tablet -> krukeaw.online
-)
+# Smart 32-pose selection pool matching KruKeaw_PNG_32_Poses.zip
+_HOOK_POSES = ("01_greeting.png", "04_thinking.png", "16_surprised.png", "18_announcement.png")
+_STEP_POSES = ("07_teaching.png", "02_presenting.png", "03_idea.png", "12_math_problem.png")
+_WIN_POSES = ("06_thumbs_up.png", "13_trophy.png", "14_excited.png", "05_happy.png")
+_CTA_POSES = ("10_tablet.png", "09_laptop.png", "19_thanks.png", "20_encouragement.png")
+
+
+def _pick_pose_for_text(text: str, idx: int, total: int = 4) -> str:
+    t = text or ""
+    if any(k in t for k in ("วงกลม", "เรขา", "สามเหลี่ยม", "มุม", "องศา", "พื้นที่", "360")):
+        return "21_geometry.png"
+    if any(k in t for k in ("เศษส่วน", "ทศนิยม", "ส่วน")):
+        return "23_fraction.png"
+    if any(k in t for k in ("กราฟ", "สถิติ", "ข้อมูล", "แผนภูมิ")):
+        return "22_chart.png"
+    if any(k in t for k in ("ใบงาน", "ข้อสอบ", "o-net", "O-NET", "แบบฝึก")):
+        return "11_checklist.png"
+    if any(k in t for k in ("เกม", "เว็บ", "krukeaw", "แท็บเล็ต", "ออนไลน์", "ฟรี")):
+        return _CTA_POSES[idx % 2]  # tablet or laptop
+    if any(k in t for k in ("คูณ", "หาร", "บวก", "ลบ", "สูตรคูณ", "คิดเลข")):
+        return "24_calculator.png" if idx == 1 else "12_math_problem.png"
+    if idx == 0:
+        return _HOOK_POSES[hash(t) % len(_HOOK_POSES)]
+    if idx >= total - 1:
+        return _CTA_POSES[hash(t) % len(_CTA_POSES)]
+    if idx == total - 2:
+        return _WIN_POSES[hash(t) % len(_WIN_POSES)]
+    return _STEP_POSES[idx % len(_STEP_POSES)]
 
 
 def _clean_text(text: str) -> str:
@@ -45,7 +66,12 @@ def _paste_contain(canvas: Image.Image, img: Image.Image, box: tuple[int, int, i
     x0, y0, x1, y1 = box
     mw, mh = max(1, x1 - x0), max(1, y1 - y0)
     im = img.copy()
-    im.thumbnail((mw, mh), Image.Resampling.LANCZOS)
+    bbox = im.getbbox()
+    if bbox:
+        im = im.crop(bbox)
+    scale = min(mw / max(1, im.width), mh / max(1, im.height))
+    nw, nh = max(1, int(round(im.width * scale))), max(1, int(round(im.height * scale)))
+    im = im.resize((nw, nh), Image.Resampling.LANCZOS)
     px = x0 + (mw - im.width) // 2
     py = (y1 - im.height) if align_bottom else (y0 + (mh - im.height) // 2)
     canvas.alpha_composite(im, (px, py))
@@ -270,10 +296,10 @@ def render_krukeaw_photo_card(*, post: KruKeawPost, fonts_dir: Path, output_path
                 by += 44
         by += 28
 
-    # Bottom single full-body KruKaew mascot (no circle badge) + krukeaw.online sticker pill
-    teach = _load_mascot("02_teaching.png")
+    # Bottom single full-body KruKaew mascot (smart pose from 32 official PNGs) + krukeaw.online sticker pill
+    teach = _load_mascot(_pick_pose_for_text(f"{post.title} {post.category}", 1, total=4))
     if teach is not None:
-        _paste_contain(canvas, teach, (140, 945, 445, 1300))
+        _paste_contain(canvas, teach, (115, 935, 480, 1305))
 
     _draw_black_sticker_pill(canvas, 735, 1085, "krukeaw.online", font_b, font_size=38, max_w=420, angle=-2.0)
     d = ImageDraw.Draw(canvas)
@@ -378,11 +404,11 @@ def render_krukeaw_reel(*, post: KruKeawPost, fonts_dir: Path, work_dir: Path, o
                     d.text(((w - f_sub.getlength(bl)) / 2, by + 8), bl, font=f_sub, fill=(24, 24, 27, 255))
                     by += 50
 
-        # 3. Bottom single centered full-body Chibi KruKaew mascot (no circle badge!)
-        body_pose, _ = BEAT_MASCOT_PAIRS[idx % len(BEAT_MASCOT_PAIRS)]
-        body = _load_mascot(body_pose)
+        # 3. Bottom single centered Chibi KruKaew mascot (smart pose from 32 official PNGs!)
+        pose_name = _pick_pose_for_text(f"{beat.tag} {beat.headline} {beat.bullet}", idx, total=len(post.beats))
+        body = _load_mascot(pose_name)
         if body is not None:
-            _paste_contain(canvas, body, (w // 2 - 235, 1185, w // 2 + 235, 1785))
+            _paste_contain(canvas, body, (w // 2 - 235, 1255, w // 2 + 235, 1735))
 
         # Subtle site tag + date top corner
         d = ImageDraw.Draw(canvas)
