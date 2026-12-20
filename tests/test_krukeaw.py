@@ -35,6 +35,11 @@ class KruKeawTests(unittest.TestCase):
         _, lines2 = _fit_and_wrap_headline("โหลดใบงาน PDF ไปฝึกทำได้เลย", fp, 760, start_size=58, min_size=38, max_lines=2)
         self.assertNotEqual(lines2[-1].strip(), "ย")
 
+    def test_voice_uses_gemini_aoede_female_and_never_male_fallback(self) -> None:
+        from engine.media_renderer import GEMINI_TTS_VOICE, VOICE_NAME
+        self.assertEqual(GEMINI_TTS_VOICE, "Aoede")
+        self.assertEqual(VOICE_NAME, "th-TH-PremwadeeNeural")
+
     def test_clean_cut_thai_safe(self) -> None:
         cut = clean_cut("ทริคคูณแม่ 9 ด้วยนิ้วมือ ไม่ต้องท่องจำก็คิดถูกใน 3 วินาที", 28)
         self.assertLessEqual(len(cut), 28)

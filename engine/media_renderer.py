@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+import logging
 import math
+import os
 import re
 import subprocess
 import time
@@ -13,11 +16,15 @@ from zoneinfo import ZoneInfo
 
 import edge_tts
 import numpy as np
+import requests
 from PIL import Image, ImageDraw, ImageFont
 
 from engine.content_writer import KruKeawPost
 
-VOICE_NAME = "th-TH-PremwadeeNeural"
+logger = logging.getLogger(__name__)
+VOICE_NAME = "th-TH-PremwadeeNeural"  # Female fallback ONLY (never switch to male voice)
+GEMINI_TTS_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/interactions"
+GEMINI_TTS_VOICE = "Aoede"  # Warm, expressive, human-like female teacher voice
 _LEADING_VOWELS = frozenset("เแโใไ")
 
 # Smart 32-pose selection pool matching KruKeaw_PNG_32_Poses.zip
@@ -340,14 +347,100 @@ def render_krukeaw_photo_card(*, post: KruKeawPost, fonts_dir: Path, output_path
     return output_path
 
 
+def _synthesize_gemini_tts_female(text: str, out_raw: Path, api_key: str) -> bool:
+    """Natural human-like Thai female teacher voice via Gemini 3.8 Flash TTS (Aoede)."""
+    model = os.environ.get("GEMINI_TTS_MODEL", "gemini-3.8-flash-tts").strip()
+    voice = os.environ.get("GEMINI_TTS_VOICE", GEMINI_TTS_VOICE).strip() or GEMINI_TTS_VOICE
+    style = (
+        "A cheerful, warm, friendly young adult Thai female math teacher (ครูแก้ว); "
+        "natural human-like intonation, smiling expressive tone, clear Thai pronunciation, "
+        "easy-to-follow pace like a favorite teacher speaking directly to students and parents."
+    )
+    body = {
+        "model": model,
+        "input": [
+            {
+                "type": "user_input",
+                "content": [
+                    {
+                        "type": "text",
+                        "text": _clean_text(text),
+                        "annotations": [{"type": "speech_metadata", "style": style}],
+                    }
+                ],
+            }
+        ],
+        "response_format": {"type": "audio"},
+        "generation_config": {"speech_config": [{"voice": voice}]},
+    }
+    for attempt in range(3):
+        try:
+            resp = requests.post(
+                GEMINI_TTS_ENDPOINT,
+                headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
+                json=body,
+                timeout=(15, 90),
+            )
+            if resp.ok:
+                payload = resp.json()
+                encoded = (payload.get("output_audio") or {}).get("data")
+                if not encoded:
+                    for step in reversed(payload.get("steps") or []):
+                        if step.get("type") != "model_output":
+                            continue
+                        for part in step.get("content") or []:
+                            if part.get("type") == "audio" and part.get("data"):
+                                encoded = part["data"]
+                                break
+                        if encoded:
+                            break
+                if encoded:
+                    raw_bytes = base64.b64decode(encoded)
+                    if len(raw_bytes) > 8_000:
+                        out_raw.write_bytes(raw_bytes)
+                        time.sleep(1.5)
+                        return True
+            if "requests per day" in resp.text or "per_day" in resp.text:
+                logger.warning("Gemini TTS daily quota reached; falling back to female Edge-TTS.")
+                return False
+            if resp.status_code in (429, 500, 502, 503, 504) and attempt < 2:
+                time.sleep(4 * (attempt + 1))
+                continue
+            logger.warning("Gemini TTS HTTP %s: %s", resp.status_code, resp.text[:160])
+            return False
+        except Exception as exc:
+            logger.warning("Gemini TTS error (try %d): %s", attempt + 1, exc)
+            if attempt < 2:
+                time.sleep(3 * (attempt + 1))
+    return False
+
+
 def synthesize_thai_voice(text: str, out_wav: Path) -> float:
+    """Synthesize warm Thai female voice: Gemini 3.8 Flash TTS (Aoede) first, female Edge-TTS fallback."""
+    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if api_key:
+        raw_audio = out_wav.with_suffix(".gemini_audio")
+        if _synthesize_gemini_tts_female(text, raw_audio, api_key):
+            try:
+                subprocess.run(
+                    ["ffmpeg", "-y", "-i", str(raw_audio), "-ar", "44100", "-ac", "2", str(out_wav)],
+                    check=True,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                raw_audio.unlink(missing_ok=True)
+                with wave.open(str(out_wav), "rb") as wf:
+                    return wf.getnframes() / float(wf.getframerate() or 44100)
+            except Exception as exc:
+                logger.warning("Gemini TTS ffmpeg convert failed (%s); falling back to female Edge-TTS.", exc)
+                raw_audio.unlink(missing_ok=True)
+
     mp3_path = out_wav.with_suffix(".mp3")
     last_exc: Exception | None = None
     for attempt in range(1, 5):
-        voice = VOICE_NAME if attempt <= 3 else "th-TH-NiwatNeural"
         try:
             async def _run() -> None:
-                await edge_tts.Communicate(_clean_text(text), voice, rate="+2%").save(str(mp3_path))
+                await edge_tts.Communicate(_clean_text(text), VOICE_NAME, rate="+0%", pitch="+1Hz").save(str(mp3_path))
 
             asyncio.run(asyncio.wait_for(_run(), timeout=15))
             if mp3_path.exists() and mp3_path.stat().st_size > 0:
