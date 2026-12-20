@@ -21,12 +21,84 @@ _THAI_ATTACHED = frozenset("\u0e30\u0e31\u0e32\u0e33\u0e34\u0e35\u0e36\u0e37\u0e
 
 SLOT_THEMES: dict[str, tuple[str, str, str]] = {
     "07:00": ("คิดเลขเร็วตอนเช้า", "ทริคคิดเลขเร็ว 180 IQ ก่อนไปโรงเรียน สำหรับเด็ก ป.1–ป.6", f"{SITE_URL}/fastmath"),
-    "09:30": ("โจทย์ท้าทายชวนคิด", "โจทย์คณิตศาสตร์สนุกๆ + ตารางสูตรคูณ แม่ 2–12 ชวนเด็กๆ และผู้ปกครองทายคำตอบ", f"{SITE_URL}/times_table"),
-    "12:00": ("เกมคณิตศาสตร์ฟรี", "แนะนำเกมคณิตศาสตร์สนุกๆ เช่น Math Knight / Math Racing / Math Shop เล่นฟรีบนเว็บครูแก้ว", f"{SITE_URL}/games"),
-    "15:30": ("แจกไอเดียใบงานฟรี", "สรุปสูตรคณิตศาสตร์ ป.1–ม.3 หรือแนวข้อสอบ O-NET ป.6 พร้อมชวนโหลดใบงาน PDF ฟรี", f"{SITE_URL}/worksheet"),
-    "18:00": ("ทบทวน 3 นาทีหลังเลิกเรียน", "เทคนิคจำสูตรคณิตเข้าใจง่าย 3 ขั้นตอน ลดความกลัววิชาเลขให้เด็กๆ", f"{SITE_URL}/learn"),
-    "20:00": ("เกมคณิตก่อนนอน", "คำถามคณิตศาสตร์สนุกๆ ก่อนนอน ชวนพ่อแม่ลูกตอบคำถามในคอมเมนต์", f"{SITE_URL}/onet"),
+    "09:30": ("สูตรลัด 1 หน้า", "สรุปสูตรลัด 1 หน้า / ตารางสูตรคูณ แม่ 2–12 เน้นกดเซฟเก็บไว้สอนลูก", f"{SITE_URL}/times_table"),
+    "12:00": ("แนะนำเกมคณิตฟรี", "พาเล่น/แนะนำเกมคณิตศาสตร์สนุกๆ เล่นฟรีบนเว็บครูแก้ว", f"{SITE_URL}/games"),
+    "15:30": ("แจกไอเดียใบงานฟรี", "แจกไอเดียใบงานคณิต PDF ฟรี หรือสรุปเตรียมสอบ O-NET ป.6 สำหรับครูและผู้ปกครอง", f"{SITE_URL}/worksheet"),
+    "18:00": ("ทบทวน 3 นาทีหลังเลิกเรียน", "โจทย์สั้นเข้าใจง่าย 3 ขั้นตอนจบ ทบทวนหลังเลิกเรียน ป.1–ม.3", f"{SITE_URL}/learn"),
+    "20:00": ("ควิซ IQ ก่อนนอน", "คำถาม/ปริศนาคณิตศาสตร์สนุกๆ ก่อนนอน ชวนพ่อแม่ลูกตอบในคอมเมนต์", f"{SITE_URL}/arcade"),
 }
+
+# 7-day rotating themes aligned with Asia/Bangkok weekday (0=Monday .. 6=Sunday)
+WEEKLY_THEMES: dict[int, dict[str, tuple[str, str]]] = {
+    0: {  # วันจันทร์: สูตรคูณ & คิดเลขเร็ว
+        "theme": ("สูตรคูณ & คิดเลขเร็ว", f"{SITE_URL}/times_table"),
+        "12:00": ("ทริคคูณแม่ 9 / แม่ 11 ฉบับเร็ว", f"{SITE_URL}/times_table"),
+        "15:30": ("ใบงานฝึกสูตรคูณและคิดเลขเร็วฟรี", f"{SITE_URL}/worksheet"),
+        "18:00": ("วิธีบวกเลขจับคู่ 10 ในใจ 3 วิ", f"{SITE_URL}/fastmath"),
+        "20:00": ("ควิซแข่งความไวสูตรคูณก่อนนอน", f"{SITE_URL}/arcade"),
+    },
+    1: {  # วันอังคาร: เศษส่วน & ทศนิยม (ป.4–ป.6)
+        "theme": ("เศษส่วน & ทศนิยม (ป.4–ป.6)", f"{SITE_URL}/learn"),
+        "12:00": ("เทคนิคบวกเศษส่วนแบบผีเสื้อจำง่าย", f"{SITE_URL}/learn"),
+        "15:30": ("ใบงานเศษส่วนและทศนิยมพร้อมเฉลยฟรี", f"{SITE_URL}/worksheet"),
+        "18:00": ("แปลง % เป็นเศษส่วนใน 5 วินาที", f"{SITE_URL}/fastmath"),
+        "20:00": ("โจทย์เศษส่วนหลอกตา ตอบถูกกี่คน?", f"{SITE_URL}/arcade"),
+    },
+    2: {  # วันพุธ: วันแห่งเกมคณิต
+        "theme": ("วันแห่งเกมคณิตครูแก้ว", f"{SITE_URL}/games"),
+        "12:00": ("รีวิวเกม Math Racing แข่งรถคิดเลขฟรี", f"{SITE_URL}/math_racing"),
+        "15:30": ("แนะนำเกม Math Shop ฝึกคิดเงิน-ทอนเงินสนุกๆ", f"{SITE_URL}/math_shop"),
+        "18:00": ("ตะลุยด่าน Math Knight อัศวินคณิตศาสตร์", f"{SITE_URL}/math_knight"),
+        "20:00": ("ท้าชิง Leaderboard เกมคณิตประจำสัปดาห์", f"{SITE_URL}/leaderboard"),
+    },
+    3: {  # วันพฤหัสบดี: เรขาคณิต & มุม (360°)
+        "theme": ("เรขาคณิต & มุม (360°)", f"{SITE_URL}/learn"),
+        "12:00": ("ทำไมวงกลมถึงมี 360 องศา? เข้าใจใน 30 วิ", f"{SITE_URL}/learn"),
+        "15:30": ("สรุปสูตรพื้นที่รูปทรงเรขาคณิต 1 หน้า + ใบงานฟรี", f"{SITE_URL}/worksheet"),
+        "18:00": ("ทริคจำมุมภายในสามเหลี่ยม 180 องศา", f"{SITE_URL}/learn"),
+        "20:00": ("ปริศนานับจำนวนสามเหลี่ยม ทายได้ไหมคะ?", f"{SITE_URL}/arcade"),
+    },
+    4: {  # วันศุกร์: พิชิต O-NET ป.6
+        "theme": ("พิชิต O-NET ป.6", f"{SITE_URL}/onet"),
+        "12:00": ("เก็งแนวโจทย์ปัญหา O-NET ป.6 ออกบ่อย", f"{SITE_URL}/onet"),
+        "15:30": ("แจกแนวข้อสอบ O-NET ป.6 พร้อมเฉลยฟรี", f"{SITE_URL}/onet"),
+        "18:00": ("3 จุดที่เด็กชอบพลาดในข้อสอบคณิต O-NET", f"{SITE_URL}/onet"),
+        "20:00": ("ลองทำโจทย์ O-NET 1 ข้อก่อนนอน!", f"{SITE_URL}/onet"),
+    },
+    5: {  # วันเสาร์: วันของครู & ผู้ปกครอง
+        "theme": ("วันของครู & ผู้ปกครอง", f"{SITE_URL}/teaching-media"),
+        "12:00": ("แนะนำสื่อการสอนคณิตฟรีบนเว็บครูแก้ว", f"{SITE_URL}/teaching-media"),
+        "15:30": ("วิธีพิมพ์ใบงาน PDF ฟรีพร้อมเฉลยไว้สอนลูก", f"{SITE_URL}/worksheet"),
+        "18:00": ("เคล็ดลับสอนลูกไม่ให้เบื่อและไม่กลัววิชาเลข", f"{SITE_URL}/games"),
+        "20:00": ("คำถามชวนพ่อแม่ลูกช่วยกันตอบก่อนนอน", f"{SITE_URL}/arcade"),
+    },
+    6: {  # วันอาทิตย์: ป.1–ม.3 & 180 IQ
+        "theme": ("ป.1–ม.3 & 180 IQ", f"{SITE_URL}/fastmath"),
+        "12:00": ("เกมคิดเลขเร็ว 180 IQ ฝึกสมองวันหยุดฟรี", f"{SITE_URL}/fastmath"),
+        "15:30": ("รวมลิงก์เกม 1,290 เกม ป.1–ม.3 บนเว็บครูแก้ว", f"{SITE_URL}/games"),
+        "18:00": ("ปริศนาสมการ ม.1–ม.3 คิดยังไงให้ไวที่สุด", f"{SITE_URL}/learn"),
+        "20:00": ("ทายตัวเลขซ่อนเงื่อน ปิดท้ายวันหยุด", f"{SITE_URL}/arcade"),
+    },
+}
+
+_DAY_NAMES_TH = ("วันจันทร์", "วันอังคาร", "วันพุธ", "วันพฤหัสบดี", "วันศุกร์", "วันเสาร์", "วันอาทิตย์")
+
+
+def resolve_slot_plan(slot_time: str | None = None, now_bkk: datetime | None = None) -> tuple[str, str, str, str]:
+    """Return (day_name_th, category, prompt_desc, target_url) using Asia/Bangkok weekday & slot."""
+    now = now_bkk or datetime.now(ZoneInfo("Asia/Bangkok"))
+    wd = now.weekday()
+    day_th = _DAY_NAMES_TH[wd]
+    day_plan = WEEKLY_THEMES.get(wd, WEEKLY_THEMES[0])
+    theme_name, theme_url = day_plan["theme"]
+    st = (slot_time or "").strip()
+    if st in day_plan:
+        sub_topic, sub_url = day_plan[st]
+        return day_th, f"{theme_name}", f"คอนเทนต์ประจำ{day_th} รอบ {st} น. ธีม '{theme_name}' หัวข้อ '{sub_topic}'", sub_url
+    if st in SLOT_THEMES:
+        cat, desc, url = SLOT_THEMES[st]
+        return day_th, cat, f"คอนเทนต์ประจำ{day_th} รอบ {st} น. ธีม '{theme_name}' — {desc}", url if st == "07:00" else theme_url
+    return day_th, theme_name, f"คอนเทนต์ประจำ{day_th} ธีม '{theme_name}' ทริคคณิต เกมคณิต ใบงานฟรี ป.1–ม.3", theme_url
 
 
 def clean_cut(text: str, limit: int) -> str:
@@ -199,9 +271,9 @@ def select_next_krukeaw_post(
 ) -> KruKeawPost:
     key = api_key or os.environ.get("GEMINI_API_KEY", "").strip()
     posted = {re.sub(r"\s+", "", t.lower())[:28] for t in (posted_titles or []) if t}
-    today_th = datetime.now(ZoneInfo("Asia/Bangkok")).strftime("%d/%m/%Y")
-    st = (slot_time or "").strip()
-    slot_cat, slot_desc, slot_url = SLOT_THEMES.get(st, ("คณิตศาสตร์สนุก", "ทริคคณิตศาสตร์ เกมคณิต ใบงานฟรี ป.1–ม.3", SITE_URL))
+    now_bkk = datetime.now(ZoneInfo("Asia/Bangkok"))
+    today_th = now_bkk.strftime("%d/%m/%Y")
+    day_th, slot_cat, slot_desc, slot_url = resolve_slot_plan(slot_time, now_bkk)
 
     if key:
         sys_p = (
@@ -213,9 +285,9 @@ def select_next_krukeaw_post(
         )
         avoid = "\n".join(list(posted_titles or [])[:8])
         prompt = (
-            f"วันนี้วันที่ {today_th}\nโจทย์: {topic_prompt.strip()}\nห้ามซ้ำหัวข้อเหล่านี้:\n{avoid}"
+            f"วันนี้{day_th}ที่ {today_th}\nโจทย์: {topic_prompt.strip()}\nห้ามซ้ำหัวข้อเหล่านี้:\n{avoid}"
             if (topic_prompt and topic_prompt.strip())
-            else f"วันนี้วันที่ {today_th}\nหมวดรอบนี้ ({slot_cat}): {slot_desc}\nห้ามซ้ำหัวข้อเหล่านี้:\n{avoid}"
+            else f"วันนี้{day_th}ที่ {today_th}\nหมวดรอบนี้ ({slot_cat}): {slot_desc}\nห้ามซ้ำหัวข้อเหล่านี้:\n{avoid}"
         )
         obj = _call_gemini_json(sys_p, prompt, key)
         if obj and obj.get("title") and len(obj.get("beats") or []) >= 4:

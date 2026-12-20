@@ -8,12 +8,23 @@ from unittest.mock import MagicMock, patch
 
 from PIL import Image
 
-from engine.content_writer import KRUKEAW_EPISODES, clean_cut, select_next_krukeaw_post
+from engine.content_writer import KRUKEAW_EPISODES, SITE_URL, WEEKLY_THEMES, clean_cut, resolve_slot_plan, select_next_krukeaw_post
 from engine.fb_publisher import post_first_comment
 from engine.pipeline import run_publish_pipeline
 
 
 class KruKeawTests(unittest.TestCase):
+    def test_weekly_plan_maps_all_days_and_slots(self) -> None:
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        self.assertEqual(len(WEEKLY_THEMES), 7)
+        for day_offset, slot in ((0, "07:00"), (2, "12:00"), (4, "15:30"), (6, "20:00")):
+            dt = datetime(2026, 12, 21 + day_offset, 12, 0, tzinfo=ZoneInfo("Asia/Bangkok"))
+            _, cat, _, url = resolve_slot_plan(slot, dt)
+            self.assertTrue(cat)
+            self.assertTrue(url.startswith(SITE_URL))
+        _, _, _, wed_url = resolve_slot_plan("12:00", datetime(2026, 12, 23, 12, 0, tzinfo=ZoneInfo("Asia/Bangkok")))
+        self.assertEqual(wed_url, f"{SITE_URL}/math_racing")
     def test_clean_cut_thai_safe(self) -> None:
         cut = clean_cut("ทริคคูณแม่ 9 ด้วยนิ้วมือ ไม่ต้องท่องจำก็คิดถูกใน 3 วินาที", 28)
         self.assertLessEqual(len(cut), 28)
