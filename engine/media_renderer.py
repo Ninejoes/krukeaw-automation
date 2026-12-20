@@ -270,17 +270,16 @@ def render_krukeaw_photo_card(*, post: KruKeawPost, fonts_dir: Path, output_path
                 by += 44
         by += 28
 
-    # Bottom circle badge + fullbody chibi mascot (matching @คณิตติดสปีด bottom layout!)
-    _draw_mascot_circle_badge(canvas, 250, 1110, 148, "04_smile_bust.png")
+    # Bottom single full-body KruKaew mascot (no circle badge) + krukeaw.online sticker pill
     teach = _load_mascot("02_teaching.png")
     if teach is not None:
-        _paste_contain(canvas, teach, (380, 940, 650, 1280))
+        _paste_contain(canvas, teach, (140, 945, 445, 1300))
 
-    _draw_black_sticker_pill(canvas, 810, 1085, "krukeaw.online", font_b, font_size=34, max_w=380, angle=-2.0)
+    _draw_black_sticker_pill(canvas, 735, 1085, "krukeaw.online", font_b, font_size=38, max_w=420, angle=-2.0)
     d = ImageDraw.Draw(canvas)
     today = datetime.now(ZoneInfo("Asia/Bangkok")).strftime("%d/%m/%Y")
     foot = f"ลิงก์ฟรีอยู่ในคอมเมนต์แรกค่ะ • {today}"
-    d.text((640, 1152), foot, font=f_meta, fill=(55, 55, 65, 255))
+    d.text((735 - f_meta.getlength(foot) / 2, 1152), foot, font=f_meta, fill=(55, 55, 65, 255))
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     canvas.convert("RGB").save(output_path, "PNG", optimize=True)
@@ -379,12 +378,11 @@ def render_krukeaw_reel(*, post: KruKeawPost, fonts_dir: Path, work_dir: Path, o
                     d.text(((w - f_sub.getlength(bl)) / 2, by + 8), bl, font=f_sub, fill=(24, 24, 27, 255))
                     by += 50
 
-        # 3. Bottom KruKaew Circle Badge + Full-body Chibi Mascot (NO human face!)
-        body_pose, head_pose = BEAT_MASCOT_PAIRS[idx % len(BEAT_MASCOT_PAIRS)]
-        _draw_mascot_circle_badge(canvas, 290, 1465, 215, head_pose)
+        # 3. Bottom single centered full-body Chibi KruKaew mascot (no circle badge!)
+        body_pose, _ = BEAT_MASCOT_PAIRS[idx % len(BEAT_MASCOT_PAIRS)]
         body = _load_mascot(body_pose)
         if body is not None:
-            _paste_contain(canvas, body, (495, 1180, 915, 1735))
+            _paste_contain(canvas, body, (w // 2 - 235, 1185, w // 2 + 235, 1785))
 
         # Subtle site tag + date top corner
         d = ImageDraw.Draw(canvas)
