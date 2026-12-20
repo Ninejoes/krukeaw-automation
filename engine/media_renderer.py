@@ -1,4 +1,4 @@
-"""KruKeaw Bright Classroom Photo Card (1080x1350) & Shake-Free 30fps Math Reel (1080x1920) renderer."""
+"""KruKeaw Comic Polka-Dot Math Whiteboard Photo Card (1080x1350) & 30fps Reel (1080x1920) renderer."""
 from __future__ import annotations
 
 import asyncio
@@ -13,18 +13,25 @@ from zoneinfo import ZoneInfo
 
 import edge_tts
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageDraw, ImageFont
 
 from engine.content_writer import KruKeawPost
 
 VOICE_NAME = "th-TH-PremwadeeNeural"
 _LEADING_VOWELS = frozenset("เแโใไ")
-MASCOT_POSES = (
-    "04_smile_bust.png",
-    "02_teaching.png",
-    "01_formal.png",
-    "03_casual.png",
+
+# (fullbody_pose, sticker_headshot_pose) pairs per beat
+BEAT_MASCOT_PAIRS = (
+    ("02_teaching.png", "05_thinking.png"),   # Hook: curious thinking + teacher pointer
+    ("01_formal.png", "04_smile_bust.png"),   # Step 1: formal explanation + big smile
+    ("02_teaching.png", "06_excited.png"),    # Step 2 / Reveal: excited answer reveal
+    ("03_casual.png", "04_smile_bust.png"),   # CTA: hoodie with tablet -> krukeaw.online
 )
+
+
+def _clean_text(text: str) -> str:
+    t = (text or "").replace("【", "[").replace("】", "]").replace("「", '"').replace("」", '"')
+    return re.sub(r"\s+", " ", t).strip()
 
 
 def _load_mascot(name: str) -> Image.Image | None:
@@ -34,17 +41,14 @@ def _load_mascot(name: str) -> Image.Image | None:
     return None
 
 
-def _paste_contain(canvas: Image.Image, img: Image.Image, box: tuple[int, int, int, int]) -> None:
+def _paste_contain(canvas: Image.Image, img: Image.Image, box: tuple[int, int, int, int], align_bottom: bool = True) -> None:
     x0, y0, x1, y1 = box
     mw, mh = max(1, x1 - x0), max(1, y1 - y0)
     im = img.copy()
     im.thumbnail((mw, mh), Image.Resampling.LANCZOS)
-    canvas.alpha_composite(im, (x0 + (mw - im.width) // 2, y1 - im.height))
-
-
-def _clean_text(text: str) -> str:
-    t = (text or "").replace("【", "[").replace("】", "]").replace("「", '"').replace("」", '"')
-    return re.sub(r"\s+", " ", t).strip()
+    px = x0 + (mw - im.width) // 2
+    py = (y1 - im.height) if align_bottom else (y0 + (mh - im.height) // 2)
+    canvas.alpha_composite(im, (px, py))
 
 
 def _wrap_text(text: str, font: ImageFont.FreeTypeFont, max_w: int, max_lines: int = 3) -> list[str]:
@@ -87,105 +91,196 @@ def _wrap_text(text: str, font: ImageFont.FreeTypeFont, max_w: int, max_lines: i
     return lines[:max_lines]
 
 
-def _draw_classroom_bg(w: int, h: int, theme_idx: int = 0) -> Image.Image:
-    """Clean sky-blue & soft graph-paper education backdrop matching KruKeaw brand identity."""
-    palettes = (
-        ((232, 245, 255), (206, 232, 254), (165, 210, 250)),
-        ((236, 253, 245), (209, 250, 229), (167, 243, 208)),
-        ((254, 249, 235), (254, 240, 199), (253, 224, 152)),
-        ((238, 242, 255), (218, 228, 254), (186, 206, 252)),
-    )
-    c_top, c_bot, grid_col = palettes[theme_idx % len(palettes)]
-    arr = np.zeros((h, w, 4), dtype=np.uint8)
-    t = np.linspace(0.0, 1.0, h)[:, None]
-    for ch in range(3):
-        arr[:, :, ch] = (c_top[ch] + (c_bot[ch] - c_top[ch]) * t).astype(np.uint8)
-    arr[:, :, 3] = 255
-    bg = Image.fromarray(arr, "RGBA")
+def _draw_starburst(d: ImageDraw.ImageDraw, cx: int, cy: int, outer_r: int, inner_r: int, points: int, fill: tuple[int, int, int, int]) -> None:
+    pts = []
+    for i in range(points * 2):
+        ang = math.pi * i / points - math.pi / 2
+        r = outer_r if i % 2 == 0 else inner_r
+        pts.append((cx + r * math.cos(ang), cy + r * math.sin(ang)))
+    d.polygon(pts, fill=fill, outline=(24, 24, 27, 255), width=5)
+
+
+def _draw_polka_bg(w: int, h: int, fonts_dir: Path) -> Image.Image:
+    """Signature warm-cream polka-dot comic paper backdrop matching reference @คณิตติดสปีด."""
+    bg = Image.new("RGBA", (w, h), (255, 245, 238, 255))
     d = ImageDraw.Draw(bg)
-    step = 60
-    gc = (*grid_col, 85)
-    for x in range(0, w, step):
-        d.line([(x, 0), (x, h)], fill=gc, width=1)
-    for y in range(0, h, step):
-        d.line([(0, y), (w, y)], fill=gc, width=1)
+    # Soft peach polka dots
+    step_x, step_y, rad = 96, 96, 10
+    for row, y in enumerate(range(36, h, step_y)):
+        off = 48 if row % 2 else 0
+        for x in range(28 + off, w, step_x):
+            d.ellipse([x - rad, y - rad, x + rad, y + rad], fill=(246, 214, 200, 175))
 
-    # Subtle bright glow behind focal center
-    glow = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    gd = ImageDraw.Draw(glow)
-    gd.ellipse([w // 2 - 420, int(h * 0.16), w // 2 + 420, int(h * 0.62)], fill=(255, 255, 255, 130))
-    glow = glow.filter(ImageFilter.GaussianBlur(radius=85))
-    return Image.alpha_composite(bg, glow)
+    # Faint playful math symbols scattered in margins
+    f_sym = ImageFont.truetype(str((fonts_dir / "Kanit-Bold.ttf").resolve()), 52)
+    sym_pos = [("+", 56, 360), ("÷", w - 102, 420), ("%", 44, 790), ("-", w - 92, 860), ("=", 58, 1180), ("×", w - 105, 1210)]
+    for s, sx, sy in sym_pos:
+        if sy < h - 80:
+            d.text((sx, sy), s, font=f_sym, fill=(195, 178, 168, 130))
+
+    # 4 colorful comic starbursts with thick black outline
+    _draw_starburst(d, 78, 225, 36, 16, 8, (59, 130, 246, 255))     # blue
+    _draw_starburst(d, w - 78, 225, 38, 17, 8, (239, 68, 68, 255))  # red
+    if h > 1400:
+        _draw_starburst(d, 80, 1165, 34, 15, 8, (34, 197, 94, 255))     # green
+        _draw_starburst(d, w - 82, 1185, 38, 17, 8, (250, 204, 21, 255))  # yellow
+    else:
+        _draw_starburst(d, 80, 960, 32, 14, 8, (34, 197, 94, 255))
+        _draw_starburst(d, w - 80, 960, 34, 15, 8, (250, 204, 21, 255))
+    return bg
 
 
-def _draw_math_doodles(canvas: Image.Image, font_path: Path, idx: int) -> None:
+def _draw_red_tape_banner(canvas: Image.Image, cx: int, cy: int, text: str, font_path: Path, font_size: int = 58, max_w: int = 840, angle: float = 2.0) -> None:
+    """Signature red jagged washi-tape banner tilted slightly with thick black outline."""
+    clean = _clean_text(text)
+    sz = font_size
+    font = ImageFont.truetype(str(font_path.resolve()), sz)
+    while sz > 28 and font.getlength(clean) + 110 > max_w:
+        sz -= 2
+        font = ImageFont.truetype(str(font_path.resolve()), sz)
+
+    tw = int(math.ceil(font.getlength(clean)))
+    bbox = font.getbbox(clean)
+    th = max(sz, bbox[3] - bbox[1])
+    bw = min(max_w, tw + 112)
+    bh = th + 50
+    pad = 36
+    strip = Image.new("RGBA", (bw + pad * 2, bh + pad * 2), (0, 0, 0, 0))
+    sd = ImageDraw.Draw(strip)
+
+    x0, y0, x1, y1 = pad, pad, pad + bw, pad + bh
+    # Jagged torn tape polygon
+    j = 14
+    poly = [
+        (x0, y0), (x1, y0),
+        (x1 - j, y0 + bh * 0.25), (x1, y0 + bh * 0.50), (x1 - j, y0 + bh * 0.75), (x1, y1),
+        (x0, y1),
+        (x0 + j, y0 + bh * 0.75), (x0, y0 + bh * 0.50), (x0 + j, y0 + bh * 0.25),
+    ]
+    # Hard comic shadow
+    shadow_poly = [(px + 6, py + 7) for px, py in poly]
+    sd.polygon(shadow_poly, fill=(24, 24, 27, 255))
+    sd.polygon(poly, fill=(255, 56, 56, 255), outline=(24, 24, 27, 255), width=6)
+
+    tx = pad + (bw - tw) // 2
+    ty = pad + (bh - (bbox[3] - bbox[1])) // 2 - bbox[1]
+    sd.text((tx, ty), clean, font=font, fill=(255, 255, 255, 255), stroke_width=4, stroke_fill=(24, 24, 27, 220))
+    rot = strip.rotate(angle, resample=Image.Resampling.BICUBIC, expand=True)
+    canvas.alpha_composite(rot, (cx - rot.width // 2, cy - rot.height // 2))
+
+
+def _draw_black_sticker_pill(canvas: Image.Image, cx: int, cy: int, text: str, font_path: Path, font_size: int = 44, max_w: int = 920, angle: float = 2.0) -> None:
+    """Signature tilted matte-black comic subtitle pill with crisp white border & shadow."""
+    clean = _clean_text(text)
+    if not clean:
+        return
+    sz = font_size
+    font = ImageFont.truetype(str(font_path.resolve()), sz)
+    while sz > 24 and font.getlength(clean) + 74 > max_w:
+        sz -= 2
+        font = ImageFont.truetype(str(font_path.resolve()), sz)
+
+    tw = int(math.ceil(font.getlength(clean)))
+    bbox = font.getbbox(clean)
+    th = max(sz, bbox[3] - bbox[1])
+    pw = min(max_w, tw + 74)
+    ph = th + 34
+    pad = 28
+    sticker = Image.new("RGBA", (pw + pad * 2, ph + pad * 2), (0, 0, 0, 0))
+    sd = ImageDraw.Draw(sticker)
+    x0, y0, x1, y1 = pad, pad, pad + pw, pad + ph
+    sd.rounded_rectangle([x0 + 5, y0 + 6, x1 + 5, y1 + 6], radius=24, fill=(24, 24, 27, 130))
+    sd.rounded_rectangle([x0, y0, x1, y1], radius=24, fill=(28, 28, 32, 255), outline=(255, 255, 255, 255), width=5)
+    tx = pad + (pw - tw) // 2
+    ty = pad + (ph - (bbox[3] - bbox[1])) // 2 - bbox[1]
+    sd.text((tx, ty), clean, font=font, fill=(255, 255, 255, 255))
+    rot = sticker.rotate(angle, resample=Image.Resampling.BICUBIC, expand=True)
+    canvas.alpha_composite(rot, (cx - rot.width // 2, cy - rot.height // 2))
+
+
+def _draw_mascot_circle_badge(canvas: Image.Image, cx: int, cy: int, radius: int, pose_name: str) -> None:
+    """White circle badge with thick black comic border holding KruKaew headshot/bust (NO real humans!)."""
     d = ImageDraw.Draw(canvas)
-    f_d = ImageFont.truetype(str(font_path.resolve()), 56)
-    symbols = [("+", 960, 105), ("×", 965, 1100), ("=", 58, 1125)]
-    if idx % 2 == 1:
-        symbols = [("?", 955, 105), ("%", 955, 1100), ("÷", 58, 1125)]
-    for txt, x, y in symbols:
-        d.text((x, y), txt, font=f_d, fill=(29, 99, 214, 34))
+    d.ellipse([cx - radius + 7, cy - radius + 8, cx + radius + 7, cy + radius + 8], fill=(24, 24, 27, 160))
+    d.ellipse([cx - radius, cy - radius, cx + radius, cy + radius], fill=(255, 255, 255, 255), outline=(24, 24, 27, 255), width=10)
+    mascot = _load_mascot(pose_name)
+    if mascot is not None:
+        inner = int(radius * 1.62)
+        im = mascot.copy()
+        im.thumbnail((inner, inner), Image.Resampling.LANCZOS)
+        # Circularly clip inside inner circle so mascot peeks cleanly inside
+        d_sz = radius * 2
+        layer = Image.new("RGBA", (d_sz, d_sz), (0, 0, 0, 0))
+        layer.alpha_composite(im, (radius - im.width // 2, d_sz - im.height - 6))
+        mask = Image.new("L", (d_sz, d_sz), 0)
+        ImageDraw.Draw(mask).ellipse([10, 10, d_sz - 11, d_sz - 11], fill=255)
+        canvas.alpha_composite(Image.composite(layer, Image.new("RGBA", (d_sz, d_sz), (0, 0, 0, 0)), mask), (cx - radius, cy - radius))
+    # Crisp outer rim re-stroke on top
+    ImageDraw.Draw(canvas).ellipse([cx - radius, cy - radius, cx + radius, cy + radius], outline=(24, 24, 27, 255), width=10)
+
+
+def _split_subtitle_chunks(spoken_script: str) -> list[str]:
+    clean = _clean_text(spoken_script)
+    if len(clean) <= 44 or " " not in clean:
+        return [clean] if clean else [""]
+    words = clean.split(" ")
+    chunks, cur = [], ""
+    for w in words:
+        cand = f"{cur} {w}".strip()
+        if len(cand) <= 34 or not cur:
+            cur = cand
+        else:
+            chunks.append(cur)
+            cur = w
+    if cur:
+        chunks.append(cur)
+    return chunks[:3]
 
 
 def render_krukeaw_photo_card(*, post: KruKeawPost, fonts_dir: Path, output_path: Path) -> Path:
     w, h = 1080, 1350
-    canvas = _draw_classroom_bg(w, h, 0)
+    canvas = _draw_polka_bg(w, h, fonts_dir)
     font_b = fonts_dir / "Kanit-Bold.ttf"
-    f_bold = ImageFont.truetype(str(font_b.resolve()), 46)
-    f_tag = ImageFont.truetype(str(font_b.resolve()), 27)
-    f_sum = ImageFont.truetype(str((fonts_dir / "Kanit-Medium.ttf").resolve()), 29)
-    f_bul = ImageFont.truetype(str((fonts_dir / "Kanit-Medium.ttf").resolve()), 27)
+    f_head = ImageFont.truetype(str(font_b.resolve()), 44)
+    f_bul = ImageFont.truetype(str((fonts_dir / "Kanit-Medium.ttf").resolve()), 30)
     f_meta = ImageFont.truetype(str((fonts_dir / "Kanit-Medium.ttf").resolve()), 24)
-    _draw_math_doodles(canvas, font_b, 0)
+
+    # Signature Red Tape Header Banner
+    _draw_red_tape_banner(canvas, w // 2, 118, post.category, font_b, font_size=46, max_w=760, angle=2.0)
+
+    # Big White Comic Board Card with hard black shadow
     d = ImageDraw.Draw(canvas)
+    x0, y0, x1, y1 = 68, 222, w - 68, 930
+    d.rounded_rectangle([x0 + 10, y0 + 11, x1 + 10, y1 + 11], radius=40, fill=(24, 24, 27, 255))
+    d.rounded_rectangle([x0, y0, x1, y1], radius=40, fill=(255, 255, 255, 255), outline=(24, 24, 27, 255), width=8)
 
-    # Top blue category pill + Thai date
-    cat = _clean_text(post.category)
-    pw = int(f_tag.getlength(cat)) + 48
-    d.rounded_rectangle([56, 54, 56 + pw, 110], radius=28, fill=(22, 92, 212, 245))
-    d.text((80, 62), cat, font=f_tag, fill=(255, 255, 255, 255))
+    ty = y0 + 48
+    for line in _wrap_text(post.title, f_head, x1 - x0 - 96, max_lines=3):
+        d.text(((w - f_head.getlength(line)) / 2, ty), line, font=f_head, fill=(24, 24, 27, 255))
+        ty += 60
 
+    d.line([(x0 + 64, ty + 16), (x1 - 64, ty + 16)], fill=(255, 56, 56, 255), width=5)
+    by = ty + 48
+    for idx, b in enumerate(post.bullets[:3]):
+        d.ellipse([x0 + 48, by + 6, x0 + 90, by + 48], fill=(255, 56, 56, 255), outline=(24, 24, 27, 255), width=4)
+        d.text((x0 + 61, by + 9), str(idx + 1), font=f_meta, fill=(255, 255, 255, 255))
+        for bl in _wrap_text(b, f_bul, x1 - x0 - 165, max_lines=3):
+            if by + 42 < y1 - 24:
+                d.text((x0 + 110, by + 2), bl, font=f_bul, fill=(28, 32, 42, 255))
+                by += 44
+        by += 28
+
+    # Bottom circle badge + fullbody chibi mascot (matching @คณิตติดสปีด bottom layout!)
+    _draw_mascot_circle_badge(canvas, 250, 1110, 148, "04_smile_bust.png")
+    teach = _load_mascot("02_teaching.png")
+    if teach is not None:
+        _paste_contain(canvas, teach, (380, 940, 650, 1280))
+
+    _draw_black_sticker_pill(canvas, 810, 1085, "krukeaw.online", font_b, font_size=34, max_w=380, angle=-2.0)
+    d = ImageDraw.Draw(canvas)
     today = datetime.now(ZoneInfo("Asia/Bangkok")).strftime("%d/%m/%Y")
-    top_r = f"ครูแก้ว • {today}"
-    d.text((w - 56 - f_meta.getlength(top_r), 66), top_r, font=f_meta, fill=(22, 92, 212, 255))
-
-    y = 148
-    for line in _wrap_text(post.title, f_bold, w - 112, max_lines=3):
-        d.text((56, y), line, font=f_bold, fill=(15, 35, 76, 255), stroke_width=6, stroke_fill=(255, 255, 255, 255))
-        y += 64
-
-    y += 12
-    for line in _wrap_text(post.summary, f_sum, w - 112, max_lines=2):
-        d.text((56, y), line, font=f_sum, fill=(38, 60, 96, 255))
-        y += 40
-
-    # White notebook card with blue left accent bar
-    ctop = max(y + 34, 430)
-    cbot = 1090
-    d.rounded_rectangle([56, ctop, w - 56, cbot], radius=32, fill=(255, 255, 255, 245), outline=(22, 92, 212, 160), width=4)
-    d.rounded_rectangle([56, ctop, 78, cbot], radius=12, fill=(22, 92, 212, 255))
-
-    f_bul_lg = ImageFont.truetype(str((fonts_dir / "Kanit-Medium.ttf").resolve()), 30)
-    by = ctop + 56
-    for b in post.bullets[:3]:
-        d.rounded_rectangle([106, by + 8, 134, by + 36], radius=14, fill=(245, 158, 11, 255))
-        for bl in _wrap_text(b, f_bul_lg, w - 420, max_lines=3):
-            if by + 44 < cbot - 28:
-                d.text((152, by), bl, font=f_bul_lg, fill=(20, 32, 60, 255))
-                by += 46
-        by += 44
-
-    # Cute KruKaew chibi teacher mascot pointing at the math tips
-    mascot = _load_mascot("02_teaching.png")
-    if mascot is not None:
-        _paste_contain(canvas, mascot, (w - 325, ctop + 80, w - 34, 1168))
-        d = ImageDraw.Draw(canvas)
-
-    # Footer CTA bar
-    d.rounded_rectangle([56, 1185, w - 56, 1280], radius=26, fill=(22, 92, 212, 245))
-    cta_txt = "krukeaw.online • ลิงก์เกมและใบงานฟรีอยู่ในคอมเมนต์แรกนะคะ"
-    d.text(((w - f_meta.getlength(cta_txt)) / 2, 1216), cta_txt, font=f_meta, fill=(255, 255, 255, 255))
+    foot = f"ลิงก์ฟรีอยู่ในคอมเมนต์แรกค่ะ • {today}"
+    d.text((640, 1152), foot, font=f_meta, fill=(55, 55, 65, 255))
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     canvas.convert("RGB").save(output_path, "PNG", optimize=True)
@@ -216,20 +311,6 @@ def synthesize_thai_voice(text: str, out_wav: Path) -> float:
         return wf.getnframes() / float(wf.getframerate() or 44100)
 
 
-def _waveform_strip(level: float, frame_idx: int, width: int = 240, height: int = 38) -> np.ndarray:
-    im = Image.new("RGB", (width, height), (22, 92, 212))
-    d = ImageDraw.Draw(im)
-    n_bars, gap = 14, 6
-    bw = (width - (n_bars - 1) * gap) // n_bars
-    cy = height // 2
-    for b in range(n_bars):
-        hf = min(1.0, max(0.18, level * (0.55 + 0.45 * math.sin(frame_idx * 0.25 + b * 0.65)) * 1.15))
-        bh = max(6, int(hf * (height - 10)))
-        x0 = b * (bw + gap)
-        d.rounded_rectangle([x0, cy - bh // 2, x0 + bw, cy + bh // 2], radius=bw // 2, fill=(253, 224, 71))
-    return np.asarray(im, dtype=np.uint8)
-
-
 def _extract_env(wav_path: Path, n_frames: int, fps: int) -> np.ndarray:
     with wave.open(str(wav_path), "rb") as wf:
         pcm = np.frombuffer(wf.readframes(wf.getnframes()), dtype=np.int16)
@@ -246,80 +327,81 @@ def _extract_env(wav_path: Path, n_frames: int, fps: int) -> np.ndarray:
 
 
 def render_krukeaw_reel(*, post: KruKeawPost, fonts_dir: Path, work_dir: Path, output_path: Path) -> tuple[Path, float]:
-    w, h, fps, fade_frames = 1080, 1920, 30, 9
+    w, h, fps, fade_frames = 1080, 1920, 30, 8
     font_b = fonts_dir / "Kanit-Bold.ttf"
-    f_brand = ImageFont.truetype(str(font_b.resolve()), 34)
-    f_tag = ImageFont.truetype(str(font_b.resolve()), 28)
-    f_head = ImageFont.truetype(str(font_b.resolve()), 58)
-    f_sub = ImageFont.truetype(str((fonts_dir / "Kanit-Medium.ttf").resolve()), 36)
-    f_cap = ImageFont.truetype(str((fonts_dir / "Kanit-Medium.ttf").resolve()), 34)
-    f_meta = ImageFont.truetype(str((fonts_dir / "Kanit-Medium.ttf").resolve()), 24)
+    f_head = ImageFont.truetype(str(font_b.resolve()), 62)
+    f_sub = ImageFont.truetype(str((fonts_dir / "Kanit-Medium.ttf").resolve()), 40)
+    f_meta = ImageFont.truetype(str((fonts_dir / "Kanit-Medium.ttf").resolve()), 25)
     today_str = datetime.now(ZoneInfo("Asia/Bangkok")).strftime("%d/%m/%Y")
 
-    beat_arrays, beat_envs, aligned_wavs = [], [], []
+    beat_specs, aligned_wavs = [], []
     for idx, beat in enumerate(post.beats):
         wav = work_dir / f"beat_{idx:02d}.wav"
         dur = synthesize_thai_voice(beat.spoken_script, wav)
-        n_f = max(fps, int(round((dur + (0.12 if idx < len(post.beats) - 1 else 0.35)) * fps)))
-        beat_envs.append(_extract_env(wav, n_f, fps))
+        n_f = max(fps, int(round((dur + (0.10 if idx < len(post.beats) - 1 else 0.30)) * fps)))
+        env = _extract_env(wav, n_f, fps)
         pad_wav = work_dir / f"beat_aligned_{idx:02d}.wav"
         subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(wav), "-af", f"apad=whole_dur={n_f / fps:.4f}", "-ar", "44100", "-ac", "2", str(pad_wav)], check=True)
         aligned_wavs.append(pad_wav)
 
-        canvas = _draw_classroom_bg(w, h, idx)
-        _draw_math_doodles(canvas, font_b, idx)
+        # Base frame matching @คณิตติดสปีด exact layout
+        canvas = _draw_polka_bg(w, h, fonts_dir)
+
+        # 1. Signature Red Jagged Tape Banner at Top
+        _draw_red_tape_banner(canvas, w // 2, 240, beat.tag or post.category, font_b, font_size=56, max_w=780, angle=(2.0 if idx % 2 == 0 else -2.0))
+
+        # 2. Big Center Comic White Shape (Circle on Hook Beat 0, Bold Rounded Board on Step Beats 1..3)
         d = ImageDraw.Draw(canvas)
+        if idx == 0:
+            cx, cy, r = w // 2, 680, 290
+            d.ellipse([cx - r + 10, cy - r + 12, cx + r + 10, cy + r + 12], fill=(24, 24, 27, 255))
+            d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(255, 255, 255, 255), outline=(24, 24, 27, 255), width=10)
+            hy = cy - 115
+            for hl in _wrap_text(beat.headline or post.title, f_head, 480, max_lines=3):
+                d.text(((w - f_head.getlength(hl)) / 2, hy), hl, font=f_head, fill=(24, 24, 27, 255))
+                hy += 76
+            if beat.bullet:
+                for bl in _wrap_text(beat.bullet, f_meta, 430, max_lines=2):
+                    d.text(((w - f_meta.getlength(bl)) / 2, hy + 14), bl, font=f_meta, fill=(255, 56, 56, 255))
+                    hy += 34
+        else:
+            x0, y0, x1, y1 = 104, 415, w - 104, 965
+            d.rounded_rectangle([x0 + 10, y0 + 12, x1 + 10, y1 + 12], radius=46, fill=(24, 24, 27, 255))
+            d.rounded_rectangle([x0, y0, x1, y1], radius=46, fill=(255, 255, 255, 255), outline=(24, 24, 27, 255), width=10)
+            hy = y0 + 82
+            for hl in _wrap_text(beat.headline or post.title, f_head, x1 - x0 - 92, max_lines=3):
+                d.text(((w - f_head.getlength(hl)) / 2, hy), hl, font=f_head, fill=(24, 24, 27, 255))
+                hy += 78
+            if beat.bullet:
+                by = max(hy + 32, y1 - 190)
+                d.rounded_rectangle([x0 + 48, by - 14, x1 - 48, by + 118], radius=24, fill=(255, 244, 200, 255), outline=(24, 24, 27, 255), width=5)
+                for bl in _wrap_text(beat.bullet, f_sub, x1 - x0 - 140, max_lines=2):
+                    d.text(((w - f_sub.getlength(bl)) / 2, by + 8), bl, font=f_sub, fill=(24, 24, 27, 255))
+                    by += 50
 
-        # Top header bar
-        d.rounded_rectangle([68, 76, 360, 140], radius=32, fill=(22, 92, 212, 245))
-        d.text((100, 86), "ครูแก้ว คณิต", font=f_brand, fill=(255, 255, 255, 255))
-        step_lbl = f"{today_str} • {idx + 1}/{len(post.beats)}"
-        d.text((w - 68 - f_meta.getlength(step_lbl), 96), step_lbl, font=f_meta, fill=(22, 92, 212, 255))
+        # 3. Bottom KruKaew Circle Badge + Full-body Chibi Mascot (NO human face!)
+        body_pose, head_pose = BEAT_MASCOT_PAIRS[idx % len(BEAT_MASCOT_PAIRS)]
+        _draw_mascot_circle_badge(canvas, 290, 1465, 215, head_pose)
+        body = _load_mascot(body_pose)
+        if body is not None:
+            _paste_contain(canvas, body, (495, 1180, 915, 1735))
 
-        # Tag pill
-        tw = int(f_tag.getlength(_clean_text(beat.tag))) + 52
-        d.rounded_rectangle([(w - tw) // 2, 230, (w + tw) // 2, 288], radius=29, fill=(245, 158, 11, 248))
-        d.text(((w - f_tag.getlength(_clean_text(beat.tag))) / 2, 240), _clean_text(beat.tag), font=f_tag, fill=(255, 255, 255, 255))
+        # Subtle site tag + date top corner
+        d = ImageDraw.Draw(canvas)
+        tag_top = f"krukeaw.online • {today_str}"
+        d.text(((w - f_meta.getlength(tag_top)) / 2, 112), tag_top, font=f_meta, fill=(95, 86, 82, 220))
 
-        # Focal white whiteboard card (Khidhaikhum + Math Speed style)
-        d.rounded_rectangle([68, 340, w - 68, 1020], radius=44, fill=(255, 255, 255, 248), outline=(22, 92, 212, 190), width=6)
-        # Corner number pill
-        d.rounded_rectangle([104, 376, 200, 434], radius=24, fill=(22, 92, 212, 245))
-        d.text((130, 384), f"0{idx + 1}", font=f_brand, fill=(255, 255, 255, 255))
+        base_rgb = np.asarray(canvas.convert("RGB"), dtype=np.uint8)
 
-        hy = 470
-        for hl in _wrap_text(beat.headline or post.title, f_head, 830, max_lines=3):
-            d.text(((w - f_head.getlength(hl)) / 2, hy), hl, font=f_head, fill=(15, 35, 76, 255))
-            hy += 80
+        # 4. Dynamic chunked Black Tilted Subtitle Sticker Pill at y=1115 (matching reference `ทำไมวงกลม`!)
+        chunks = _split_subtitle_chunks(beat.spoken_script)
+        sub_frames = []
+        for ch in chunks:
+            f_copy = canvas.copy()
+            _draw_black_sticker_pill(f_copy, w // 2, 1110, ch, font_b, font_size=44, max_w=900, angle=2.0)
+            sub_frames.append(np.asarray(f_copy.convert("RGB"), dtype=np.uint8))
 
-        if beat.bullet:
-            by = max(hy + 38, 720)
-            d.rounded_rectangle([118, by - 20, w - 118, by + 135], radius=26, fill=(235, 245, 255, 255), outline=(147, 197, 253, 255), width=3)
-            for bl in _wrap_text(beat.bullet, f_sub, 770, max_lines=2):
-                d.text(((w - f_sub.getlength(bl)) / 2, by + 6), bl, font=f_sub, fill=(22, 92, 212, 255))
-                by += 50
-
-        # KruKaew chibi mascot presenter on bottom-left/center-right above subtitle bar
-        mascot = _load_mascot(MASCOT_POSES[idx % len(MASCOT_POSES)])
-        if mascot is not None:
-            _paste_contain(canvas, mascot, (w - 375, 920, w - 70, 1280))
-            d = ImageDraw.Draw(canvas)
-        # Speech callout pill beside mascot
-        callout = "มาคิดไปด้วยกันค่ะ!" if idx == 0 else ("ทริคจำง่ายมาก~" if idx == 1 else ("เก่งมากเลยค่ะ!" if idx == 2 else "ฝึกฟรีที่เว็บครูแก้วนะคะ"))
-        cw = int(f_tag.getlength(callout)) + 52
-        d.rounded_rectangle([88, 1110, 88 + cw, 1178], radius=34, fill=(255, 255, 255, 245), outline=(245, 158, 11, 245), width=4)
-        d.text((114, 1122), callout, font=f_tag, fill=(15, 35, 76, 255))
-
-        # Bottom narration subtitle bar (above FB Reel safe zone)
-        d.rounded_rectangle([68, 1280, w - 68, 1530], radius=32, fill=(15, 35, 76, 238))
-        cy = 1326
-        for sline in _wrap_text(beat.spoken_script, f_cap, 860, max_lines=3):
-            d.text(((w - f_cap.getlength(sline)) / 2, cy), sline, font=f_cap, fill=(255, 255, 255, 255))
-            cy += 50
-
-        foot = "krukeaw.online • ลิงก์เกมและใบงานฟรีในคอมเมนต์แรก"
-        d.text(((w - f_meta.getlength(foot)) / 2, 1575), foot, font=f_meta, fill=(22, 92, 212, 255))
-        beat_arrays.append(np.asarray(canvas.convert("RGB"), dtype=np.uint8))
+        beat_specs.append({"n_f": len(env), "sub_frames": sub_frames, "base": base_rgb})
 
     concat_txt = work_dir / "concat.txt"
     concat_txt.write_text("\n".join(f"file '{p.resolve()}'" for p in aligned_wavs), encoding="utf-8")
@@ -340,23 +422,24 @@ def render_krukeaw_reel(*, post: KruKeawPost, fonts_dir: Path, work_dir: Path, o
         stdin=subprocess.PIPE,
     )
     assert proc.stdin is not None
-    total_frames = sum(len(e) for e in beat_envs)
-    gf = 0
-    wx0, wy0, ww, wh = 390, 89, 240, 38
     try:
-        for b_idx, (arr, env) in enumerate(zip(beat_arrays, beat_envs)):
-            prev = beat_arrays[b_idx - 1] if b_idx > 0 else None
-            for lf in range(len(env)):
-                frame = (np.clip(prev * (1.0 - (lf + 1) / (fade_frames + 1)) + arr * ((lf + 1) / (fade_frames + 1)), 0, 255).astype(np.uint8) if (prev is not None and lf < fade_frames) else arr.copy())
-                frame[wy0 : wy0 + wh, wx0 : wx0 + ww] = _waveform_strip(float(env[lf]), gf, ww, wh)
-                fx = 68 + int((w - 136) * min(1.0, (gf + 1) / max(1, total_frames)))
-                frame[1520:1528, 68 : w - 68] = (46, 72, 120)
-                if fx > 68:
-                    frame[1520:1528, 68:fx] = (253, 224, 71)
-                proc.stdin.write(frame.tobytes())
-                gf += 1
+        prev_tail = None
+        for spec in beat_specs:
+            n_f = int(spec["n_f"])
+            sub_frames: list[np.ndarray] = spec["sub_frames"]  # type: ignore[assignment]
+            last = None
+            for lf in range(n_f):
+                prog = lf / max(1, n_f - 1)
+                s_idx = min(len(sub_frames) - 1, int(prog * len(sub_frames)))
+                cur = sub_frames[s_idx]
+                if prev_tail is not None and lf < fade_frames:
+                    cf = (lf + 1) / float(fade_frames + 1)
+                    cur = np.clip(prev_tail * (1.0 - cf) + cur * cf, 0, 255).astype(np.uint8)
+                proc.stdin.write(cur.tobytes())
+                last = cur
+            prev_tail = last
         proc.stdin.close()
     finally:
         if proc.wait() != 0:
-            raise RuntimeError("ffmpeg encoding failed for KruKeaw reel")
+            raise RuntimeError("ffmpeg encoding failed for KruKeaw comic reel")
     return output_path, round(total_dur, 1)
