@@ -25,6 +25,16 @@ class KruKeawTests(unittest.TestCase):
             self.assertTrue(url.startswith(SITE_URL))
         _, _, _, wed_url = resolve_slot_plan("12:00", datetime(2026, 12, 23, 12, 0, tzinfo=ZoneInfo("Asia/Bangkok")))
         self.assertEqual(wed_url, f"{SITE_URL}/math_racing")
+    def test_thai_word_wrap_never_breaks_words_mid_syllable(self) -> None:
+        from engine.media_renderer import _fit_and_wrap_headline
+        fp = Path("assets/fonts/Kanit-Bold.ttf")
+        _, lines1 = _fit_and_wrap_headline("เบื่อไหมคะกับการท่องสูตรคูณแบบเดิมๆ?", fp, 470, start_size=56, min_size=36, max_lines=3)
+        joined = "\n".join(lines1)
+        self.assertNotIn("ท่\nอง", joined)
+        self.assertNotIn("เดิ\nม", joined)
+        _, lines2 = _fit_and_wrap_headline("โหลดใบงาน PDF ไปฝึกทำได้เลย", fp, 760, start_size=58, min_size=38, max_lines=2)
+        self.assertNotEqual(lines2[-1].strip(), "ย")
+
     def test_clean_cut_thai_safe(self) -> None:
         cut = clean_cut("ทริคคูณแม่ 9 ด้วยนิ้วมือ ไม่ต้องท่องจำก็คิดถูกใน 3 วินาที", 28)
         self.assertLessEqual(len(cut), 28)

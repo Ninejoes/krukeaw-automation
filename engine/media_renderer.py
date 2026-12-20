@@ -77,44 +77,72 @@ def _paste_contain(canvas: Image.Image, img: Image.Image, box: tuple[int, int, i
     canvas.alpha_composite(im, (px, py))
 
 
-def _wrap_text(text: str, font: ImageFont.FreeTypeFont, max_w: int, max_lines: int = 3) -> list[str]:
+def _thai_tokens(text: str) -> list[str]:
+    """Tokenize Thai text into whole words using pythainlp (with safe space-preserving fallback)."""
     raw = _clean_text(text)
     if not raw:
         return []
+    try:
+        from pythainlp.tokenize import word_tokenize
+        return [tok for tok in word_tokenize(raw, engine="newmm", keep_whitespace=True) if tok]
+    except Exception:
+        return re.findall(r"\s+|\S+", raw)
+
+
+def _wrap_text(text: str, font: ImageFont.FreeTypeFont, max_w: int, max_lines: int = 3) -> list[str]:
+    """Wrap Thai text cleanly at REAL dictionary word boundaries (never breaks ท่อง/เดิม/คณิต/เลย!)."""
+    tokens = _thai_tokens(text)
+    if not tokens:
+        return []
     lines: list[str] = []
     cur = ""
-    i = 0
-    while i < len(raw):
-        ch = raw[i]
-        if font.getlength(cur + ch) <= max_w:
-            cur += ch
-            i += 1
+    for i, tok in enumerate(tokens):
+        cand = cur + tok
+        if not cur.strip() or font.getlength(cand.strip()) <= max_w:
+            cur = cand
             continue
-        sp = cur.rfind(" ")
-        if sp > len(cur) // 2:
-            lines.append(cur[:sp].strip())
-            cur = cur[sp + 1 :] + ch
-        else:
-            back = 0
-            while back < min(2, len(cur) - 1) and cur[-1 - back] in _LEADING_VOWELS:
-                back += 1
-            if back:
-                split_at = len(cur) - back
-                lines.append(cur[:split_at].strip())
-                cur = cur[split_at:] + ch
-            else:
-                lines.append(cur.strip())
-                cur = ch
-        i += 1
+        lines.append(cur.strip())
+        cur = tok.lstrip()
         if len(lines) >= max_lines - 1:
-            rem = (cur + raw[i:]).strip()
-            while rem and font.getlength(rem + "…") > max_w and len(rem) > 6:
-                rem = rem[:-1]
-            lines.append((rem + "…") if font.getlength(cur + raw[i:]) > max_w else rem)
+            rem = (cur + "".join(tokens[i + 1 :])).strip()
+            if font.getlength(rem) <= max_w:
+                lines.append(rem)
+            else:
+                # Truncate cleanly at word boundary with ellipsis
+                kept: list[str] = []
+                for rtok in _thai_tokens(rem):
+                    if kept and font.getlength("".join(kept).strip() + rtok.rstrip() + "…") > max_w:
+                        break
+                    kept.append(rtok)
+                lines.append(("".join(kept).strip() or rem[:8]) + "…")
             return lines[:max_lines]
     if cur.strip():
         lines.append(cur.strip())
     return lines[:max_lines]
+
+
+def _fit_and_wrap_headline(
+    text: str,
+    font_path: Path,
+    max_w: int,
+    start_size: int = 60,
+    min_size: int = 38,
+    max_lines: int = 3,
+) -> tuple[ImageFont.FreeTypeFont, list[str]]:
+    """Auto-scale headline font downward until it wraps cleanly with zero awkward orphan lines."""
+    clean = _clean_text(text)
+    sz = start_size
+    while sz >= min_size:
+        font = ImageFont.truetype(str(font_path.resolve()), sz)
+        lines = _wrap_text(clean, font, max_w, max_lines=max_lines)
+        fits_all = all(font.getlength(ln) <= max_w for ln in lines)
+        no_ellipsis = not (lines and lines[-1].endswith("…"))
+        no_tiny_orphan = len(lines) <= 1 or len(lines[-1].strip()) >= 5
+        if fits_all and no_ellipsis and no_tiny_orphan:
+            return font, lines
+        sz -= 4
+    font = ImageFont.truetype(str(font_path.resolve()), min_size)
+    return font, _wrap_text(clean, font, max_w, max_lines=max_lines)
 
 
 def _draw_starburst(d: ImageDraw.ImageDraw, cx: int, cy: int, outer_r: int, inner_r: int, points: int, fill: tuple[int, int, int, int]) -> None:
@@ -381,28 +409,39 @@ def render_krukeaw_reel(*, post: KruKeawPost, fonts_dir: Path, work_dir: Path, o
             cx, cy, r = w // 2, 680, 290
             d.ellipse([cx - r + 10, cy - r + 12, cx + r + 10, cy + r + 12], fill=(24, 24, 27, 255))
             d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(255, 255, 255, 255), outline=(24, 24, 27, 255), width=10)
-            hy = cy - 115
-            for hl in _wrap_text(beat.headline or post.title, f_head, 480, max_lines=3):
-                d.text(((w - f_head.getlength(hl)) / 2, hy), hl, font=f_head, fill=(24, 24, 27, 255))
-                hy += 76
-            if beat.bullet:
-                for bl in _wrap_text(beat.bullet, f_meta, 430, max_lines=2):
-                    d.text(((w - f_meta.getlength(bl)) / 2, hy + 14), bl, font=f_meta, fill=(255, 56, 56, 255))
-                    hy += 34
+            hf, hlines = _fit_and_wrap_headline(beat.headline or post.title, font_b, 470, start_size=56, min_size=36, max_lines=3)
+            sf = ImageFont.truetype(str((fonts_dir / "Kanit-Medium.ttf").resolve()), 27)
+            slines = _wrap_text(beat.bullet, sf, 410, max_lines=2) if beat.bullet else []
+            line_h = int(hf.size * 1.24)
+            total_h = len(hlines) * line_h + (len(slines) * 36 + 18 if slines else 0)
+            hy = cy - total_h // 2
+            for hl in hlines:
+                d.text(((w - hf.getlength(hl)) / 2, hy), hl, font=hf, fill=(24, 24, 27, 255))
+                hy += line_h
+            if slines:
+                hy += 14
+                for bl in slines:
+                    d.text(((w - sf.getlength(bl)) / 2, hy), bl, font=sf, fill=(239, 68, 68, 255))
+                    hy += 36
         else:
             x0, y0, x1, y1 = 104, 415, w - 104, 965
             d.rounded_rectangle([x0 + 10, y0 + 12, x1 + 10, y1 + 12], radius=46, fill=(24, 24, 27, 255))
             d.rounded_rectangle([x0, y0, x1, y1], radius=46, fill=(255, 255, 255, 255), outline=(24, 24, 27, 255), width=10)
-            hy = y0 + 82
-            for hl in _wrap_text(beat.headline or post.title, f_head, x1 - x0 - 92, max_lines=3):
-                d.text(((w - f_head.getlength(hl)) / 2, hy), hl, font=f_head, fill=(24, 24, 27, 255))
-                hy += 78
+            hf, hlines = _fit_and_wrap_headline(beat.headline or post.title, font_b, x1 - x0 - 110, start_size=58, min_size=38, max_lines=2)
+            line_h = int(hf.size * 1.26)
+            hy = y0 + (260 - len(hlines) * line_h) // 2 + 40
+            for hl in hlines:
+                d.text(((w - hf.getlength(hl)) / 2, hy), hl, font=hf, fill=(24, 24, 27, 255))
+                hy += line_h
             if beat.bullet:
-                by = max(hy + 32, y1 - 190)
-                d.rounded_rectangle([x0 + 48, by - 14, x1 - 48, by + 118], radius=24, fill=(255, 244, 200, 255), outline=(24, 24, 27, 255), width=5)
-                for bl in _wrap_text(beat.bullet, f_sub, x1 - x0 - 140, max_lines=2):
-                    d.text(((w - f_sub.getlength(bl)) / 2, by + 8), bl, font=f_sub, fill=(24, 24, 27, 255))
-                    by += 50
+                sf, blines = _fit_and_wrap_headline(beat.bullet, fonts_dir / "Kanit-Medium.ttf", x1 - x0 - 150, start_size=38, min_size=28, max_lines=2)
+                by = max(hy + 34, y1 - 190)
+                bh = len(blines) * int(sf.size * 1.28) + 40
+                d.rounded_rectangle([x0 + 48, by, x1 - 48, by + bh], radius=24, fill=(255, 244, 200, 255), outline=(24, 24, 27, 255), width=5)
+                ty = by + 20
+                for bl in blines:
+                    d.text(((w - sf.getlength(bl)) / 2, ty), bl, font=sf, fill=(24, 24, 27, 255))
+                    ty += int(sf.size * 1.28)
 
         # 3. Bottom single centered Chibi KruKaew mascot (smart pose from 32 official PNGs!)
         pose_name = _pick_pose_for_text(f"{beat.tag} {beat.headline} {beat.bullet}", idx, total=len(post.beats))
