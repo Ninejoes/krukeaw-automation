@@ -1,0 +1,48 @@
+"""Unit tests for KruKeaw automation."""
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+from PIL import Image
+
+from engine.content_writer import KRUKEAW_EPISODES, clean_cut, select_next_krukeaw_post
+from engine.fb_publisher import post_first_comment
+from engine.pipeline import run_publish_pipeline
+
+
+class KruKeawTests(unittest.TestCase):
+    def test_clean_cut_thai_safe(self) -> None:
+        cut = clean_cut("ทริคคูณแม่ 9 ด้วยนิ้วมือ ไม่ต้องท่องจำก็คิดถูกใน 3 วินาที", 28)
+        self.assertLessEqual(len(cut), 28)
+        self.assertTrue(cut)
+
+    def test_caption_rules_and_skip_posted(self) -> None:
+        p = select_next_krukeaw_post(posted_titles=[KRUKEAW_EPISODES[0]["title"]])
+        self.assertNotEqual(p.title, KRUKEAW_EPISODES[0]["title"])
+        self.assertEqual(len(p.hashtags), 5)
+        self.assertNotIn("http", p.caption.lower())
+        self.assertIn("คอมเมนต์แรก", p.caption)
+
+    def test_photo_card_render(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td) / "krukeaw.png"
+            res = run_publish_pipeline(mode="photo-post", output_path=out, publish=False, history_path=Path(td) / "h.json")
+            self.assertEqual(res["facebook"], "render_only")
+            self.assertTrue(out.is_file() and out.stat().st_size > 20_000)
+            with Image.open(out) as im:
+                self.assertEqual(im.size, (1080, 1350))
+
+    def test_first_comment_posts_krukeaw_link(self) -> None:
+        ok = MagicMock(ok=True, status_code=200)
+        ok.json.return_value = {"id": "c1"}
+        with patch("engine.fb_publisher.requests.post", return_value=ok) as mp:
+            cid = post_first_comment("https://www.facebook.com/123_456", "tok", "https://www.krukeaw.online/games")
+        self.assertEqual(cid, "c1")
+        self.assertIn("https://www.krukeaw.online/games", mp.call_args.kwargs["data"]["message"])
+
+
+if __name__ == "__main__":
+    unittest.main()
