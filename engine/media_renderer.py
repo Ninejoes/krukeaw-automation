@@ -19,6 +19,27 @@ from engine.content_writer import KruKeawPost
 
 VOICE_NAME = "th-TH-PremwadeeNeural"
 _LEADING_VOWELS = frozenset("เแโใไ")
+MASCOT_POSES = (
+    "04_smile_bust.png",
+    "02_teaching.png",
+    "01_formal.png",
+    "03_casual.png",
+)
+
+
+def _load_mascot(name: str) -> Image.Image | None:
+    p = Path(__file__).resolve().parent.parent / "assets" / "mascot" / name
+    if p.exists():
+        return Image.open(p).convert("RGBA")
+    return None
+
+
+def _paste_contain(canvas: Image.Image, img: Image.Image, box: tuple[int, int, int, int]) -> None:
+    x0, y0, x1, y1 = box
+    mw, mh = max(1, x1 - x0), max(1, y1 - y0)
+    im = img.copy()
+    im.thumbnail((mw, mh), Image.Resampling.LANCZOS)
+    canvas.alpha_composite(im, (x0 + (mw - im.width) // 2, y1 - im.height))
 
 
 def _clean_text(text: str) -> str:
@@ -145,15 +166,21 @@ def render_krukeaw_photo_card(*, post: KruKeawPost, fonts_dir: Path, output_path
     d.rounded_rectangle([56, ctop, w - 56, cbot], radius=32, fill=(255, 255, 255, 245), outline=(22, 92, 212, 160), width=4)
     d.rounded_rectangle([56, ctop, 78, cbot], radius=12, fill=(22, 92, 212, 255))
 
-    f_bul_lg = ImageFont.truetype(str((fonts_dir / "Kanit-Medium.ttf").resolve()), 32)
-    by = ctop + 64
+    f_bul_lg = ImageFont.truetype(str((fonts_dir / "Kanit-Medium.ttf").resolve()), 30)
+    by = ctop + 56
     for b in post.bullets[:3]:
-        d.rounded_rectangle([110, by + 8, 138, by + 36], radius=14, fill=(245, 158, 11, 255))
-        for bl in _wrap_text(b, f_bul_lg, w - 215, max_lines=3):
-            if by + 44 < cbot - 30:
-                d.text((156, by), bl, font=f_bul_lg, fill=(20, 32, 60, 255))
-                by += 50
-        by += 54
+        d.rounded_rectangle([106, by + 8, 134, by + 36], radius=14, fill=(245, 158, 11, 255))
+        for bl in _wrap_text(b, f_bul_lg, w - 420, max_lines=3):
+            if by + 44 < cbot - 28:
+                d.text((152, by), bl, font=f_bul_lg, fill=(20, 32, 60, 255))
+                by += 46
+        by += 44
+
+    # Cute KruKaew chibi teacher mascot pointing at the math tips
+    mascot = _load_mascot("02_teaching.png")
+    if mascot is not None:
+        _paste_contain(canvas, mascot, (w - 325, ctop + 80, w - 34, 1168))
+        d = ImageDraw.Draw(canvas)
 
     # Footer CTA bar
     d.rounded_rectangle([56, 1185, w - 56, 1280], radius=26, fill=(22, 92, 212, 245))
@@ -254,19 +281,34 @@ def render_krukeaw_reel(*, post: KruKeawPost, fonts_dir: Path, work_dir: Path, o
         d.rounded_rectangle([(w - tw) // 2, 230, (w + tw) // 2, 288], radius=29, fill=(245, 158, 11, 248))
         d.text(((w - f_tag.getlength(_clean_text(beat.tag))) / 2, 240), _clean_text(beat.tag), font=f_tag, fill=(255, 255, 255, 255))
 
-        # Focal white whiteboard card
-        d.rounded_rectangle([68, 360, w - 68, 1180], radius=44, fill=(255, 255, 255, 248), outline=(22, 92, 212, 180), width=6)
-        hy = 480
-        for hl in _wrap_text(beat.headline or post.title, f_head, 840, max_lines=3):
+        # Focal white whiteboard card (Khidhaikhum + Math Speed style)
+        d.rounded_rectangle([68, 340, w - 68, 1020], radius=44, fill=(255, 255, 255, 248), outline=(22, 92, 212, 190), width=6)
+        # Corner number pill
+        d.rounded_rectangle([104, 376, 200, 434], radius=24, fill=(22, 92, 212, 245))
+        d.text((130, 384), f"0{idx + 1}", font=f_brand, fill=(255, 255, 255, 255))
+
+        hy = 470
+        for hl in _wrap_text(beat.headline or post.title, f_head, 830, max_lines=3):
             d.text(((w - f_head.getlength(hl)) / 2, hy), hl, font=f_head, fill=(15, 35, 76, 255))
-            hy += 82
+            hy += 80
 
         if beat.bullet:
-            by = max(hy + 54, 790)
-            d.rounded_rectangle([120, by - 24, w - 120, by + 150], radius=28, fill=(235, 245, 255, 255), outline=(147, 197, 253, 255), width=3)
-            for bl in _wrap_text(beat.bullet, f_sub, 780, max_lines=2):
-                d.text(((w - f_sub.getlength(bl)) / 2, by + 8), bl, font=f_sub, fill=(22, 92, 212, 255))
-                by += 52
+            by = max(hy + 38, 720)
+            d.rounded_rectangle([118, by - 20, w - 118, by + 135], radius=26, fill=(235, 245, 255, 255), outline=(147, 197, 253, 255), width=3)
+            for bl in _wrap_text(beat.bullet, f_sub, 770, max_lines=2):
+                d.text(((w - f_sub.getlength(bl)) / 2, by + 6), bl, font=f_sub, fill=(22, 92, 212, 255))
+                by += 50
+
+        # KruKaew chibi mascot presenter on bottom-left/center-right above subtitle bar
+        mascot = _load_mascot(MASCOT_POSES[idx % len(MASCOT_POSES)])
+        if mascot is not None:
+            _paste_contain(canvas, mascot, (w - 375, 920, w - 70, 1280))
+            d = ImageDraw.Draw(canvas)
+        # Speech callout pill beside mascot
+        callout = "มาคิดไปด้วยกันค่ะ!" if idx == 0 else ("ทริคจำง่ายมาก~" if idx == 1 else ("เก่งมากเลยค่ะ!" if idx == 2 else "ฝึกฟรีที่เว็บครูแก้วนะคะ"))
+        cw = int(f_tag.getlength(callout)) + 52
+        d.rounded_rectangle([88, 1110, 88 + cw, 1178], radius=34, fill=(255, 255, 255, 245), outline=(245, 158, 11, 245), width=4)
+        d.text((114, 1122), callout, font=f_tag, fill=(15, 35, 76, 255))
 
         # Bottom narration subtitle bar (above FB Reel safe zone)
         d.rounded_rectangle([68, 1280, w - 68, 1530], radius=32, fill=(15, 35, 76, 238))
