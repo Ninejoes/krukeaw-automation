@@ -1,6 +1,13 @@
 name: KruKeaw Facebook Publisher
 
 on:
+  schedule:
+    - cron: '0 0 * * *'   # 07:00 ICT (reel)
+    - cron: '30 2 * * *'  # 09:30 ICT (photo-post)
+    - cron: '0 5 * * *'   # 12:00 ICT (reel)
+    - cron: '30 8 * * *'  # 15:30 ICT (photo-post)
+    - cron: '0 11 * * *'  # 18:00 ICT (reel)
+    - cron: '0 13 * * *'  # 20:00 ICT (reel)
   workflow_dispatch:
     inputs:
       mode:
@@ -63,19 +70,34 @@ jobs:
           FB_PAGE_TOKEN: ${{ secrets.FB_PAGE_TOKEN }}
           KRUKEAW_URL: ${{ secrets.KRUKEAW_URL || 'https://www.krukeaw.online' }}
         run: |
-          export KRUKEAW_SLOT_TIME="${{ inputs.slot_time }}"
+          MODE="${{ inputs.mode }}"
+          SLOT_TIME="${{ inputs.slot_time }}"
+          DO_PUBLISH="${{ inputs.publish }}"
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            DO_PUBLISH="true"
+            case "${{ github.event.schedule }}" in
+              "0 0 * * *") MODE="reel"; SLOT_TIME="07:00" ;;
+              "30 2 * * *") MODE="photo-post"; SLOT_TIME="09:30" ;;
+              "0 5 * * *") MODE="reel"; SLOT_TIME="12:00" ;;
+              "30 8 * * *") MODE="photo-post"; SLOT_TIME="15:30" ;;
+              "0 11 * * *") MODE="reel"; SLOT_TIME="18:00" ;;
+              "0 13 * * *") MODE="reel"; SLOT_TIME="20:00" ;;
+              *) MODE="reel"; SLOT_TIME="" ;;
+            esac
+          fi
+          export KRUKEAW_SLOT_TIME="$SLOT_TIME"
           TOPIC_ARG=()
           if [ -n "${{ inputs.topic }}" ]; then
             TOPIC_ARG=(--topic "${{ inputs.topic }}")
           fi
           PUB_ARG=()
-          if [ "${{ inputs.publish }}" = "true" ]; then
+          if [ "$DO_PUBLISH" = "true" ]; then
             PUB_ARG=(--publish)
           fi
-          .venv/bin/python main.py --mode "${{ inputs.mode }}" "${TOPIC_ARG[@]}" "${PUB_ARG[@]}"
+          .venv/bin/python main.py --mode "$MODE" "${TOPIC_ARG[@]}" "${PUB_ARG[@]}"
 
       - name: Record published topic
-        if: inputs.publish == true
+        if: github.event_name == 'schedule' || inputs.publish == true
         run: |
           if [ -n "$(git status --porcelain history/posted_items.json)" ]; then
             git config user.name "github-actions[bot]"
