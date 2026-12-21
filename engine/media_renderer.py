@@ -161,38 +161,137 @@ def _draw_starburst(d: ImageDraw.ImageDraw, cx: int, cy: int, outer_r: int, inne
     d.polygon(pts, fill=fill, outline=(24, 24, 27, 255), width=5)
 
 
-def _draw_polka_bg(w: int, h: int, fonts_dir: Path) -> Image.Image:
-    """Signature warm-cream polka-dot comic paper backdrop matching reference @คณิตติดสปีด."""
-    bg = Image.new("RGBA", (w, h), (255, 245, 238, 255))
+KRUKEAW_SLOT_PALETTES: dict[str, dict[str, object]] = {
+    "07:00": {  # คิดเลขเร็วตอนเช้า — Warm Peach & Comic Red
+        "bg": (255, 245, 238, 255),
+        "dots": (246, 214, 200, 175),
+        "tape": (255, 56, 56, 255),
+        "accent": (239, 68, 68, 255),
+        "hl_box": (255, 244, 200, 255),
+        "pill": (28, 28, 32, 255),
+        "sym": (195, 178, 168, 130),
+        "stars": ((59, 130, 246, 255), (239, 68, 68, 255), (34, 197, 94, 255), (250, 204, 21, 255)),
+        "label": "คิดเลขเร็วเช้า",
+    },
+    "09:30": {  # สูตรลัด 1 หน้า — Mint Classroom & Teal
+        "bg": (238, 251, 247, 255),
+        "dots": (191, 236, 224, 185),
+        "tape": (13, 148, 136, 255),
+        "accent": (15, 118, 110, 255),
+        "hl_box": (204, 251, 241, 255),
+        "pill": (17, 94, 89, 255),
+        "sym": (124, 181, 170, 135),
+        "stars": ((20, 184, 166, 255), (250, 204, 21, 255), (59, 130, 246, 255), (249, 115, 22, 255)),
+        "label": "สูตรลัด 1 หน้า",
+    },
+    "12:00": {  # แนะนำเกมคณิตฟรี — Sky Arcade & Royal Blue
+        "bg": (239, 246, 255, 255),
+        "dots": (199, 221, 252, 185),
+        "tape": (37, 99, 235, 255),
+        "accent": (29, 78, 216, 255),
+        "hl_box": (219, 234, 254, 255),
+        "pill": (30, 58, 138, 255),
+        "sym": (147, 175, 219, 135),
+        "stars": ((37, 99, 235, 255), (250, 204, 21, 255), (34, 197, 94, 255), (244, 63, 94, 255)),
+        "label": "เกมคณิตฟรี",
+    },
+    "15:30": {  # แจกไอเดียใบงานฟรี — Honey Lemon & Tangerine
+        "bg": (255, 251, 235, 255),
+        "dots": (252, 227, 164, 185),
+        "tape": (234, 88, 12, 255),
+        "accent": (194, 65, 12, 255),
+        "hl_box": (254, 243, 199, 255),
+        "pill": (124, 45, 18, 255),
+        "sym": (212, 180, 120, 135),
+        "stars": ((234, 88, 12, 255), (59, 130, 246, 255), (16, 185, 129, 255), (250, 204, 21, 255)),
+        "label": "ใบงาน PDF ฟรี",
+    },
+    "18:00": {  # ทบทวน 3 นาทีหลังเลิกเรียน — Soft Lavender & Grape
+        "bg": (245, 243, 255, 255),
+        "dots": (221, 214, 254, 185),
+        "tape": (124, 58, 237, 255),
+        "accent": (109, 40, 217, 255),
+        "hl_box": (237, 233, 254, 255),
+        "pill": (76, 29, 149, 255),
+        "sym": (167, 152, 212, 135),
+        "stars": ((124, 58, 237, 255), (244, 63, 94, 255), (250, 204, 21, 255), (14, 165, 233, 255)),
+        "label": "ทบทวน 3 นาที",
+    },
+    "20:00": {  # ควิซ IQ ก่อนนอน — Cotton Candy & Berry Pink
+        "bg": (255, 241, 245, 255),
+        "dots": (251, 207, 232, 185),
+        "tape": (219, 39, 119, 255),
+        "accent": (190, 24, 93, 255),
+        "hl_box": (252, 231, 243, 255),
+        "pill": (131, 24, 67, 255),
+        "sym": (212, 158, 184, 135),
+        "stars": ((219, 39, 119, 255), (250, 204, 21, 255), (139, 92, 246, 255), (34, 197, 94, 255)),
+        "label": "ควิซ IQ ก่อนนอน",
+    },
+}
+
+
+def resolve_krukeaw_palette(slot_time: str | None = None, now_bkk: datetime | None = None) -> dict[str, object]:
+    st = (slot_time or os.environ.get("KRUKEAW_SLOT_TIME", "")).strip()
+    if st in KRUKEAW_SLOT_PALETTES:
+        return KRUKEAW_SLOT_PALETTES[st]
+    now = now_bkk or datetime.now(ZoneInfo("Asia/Bangkok"))
+    mins = now.hour * 60 + now.minute
+    if mins < 8 * 60 + 30:
+        return KRUKEAW_SLOT_PALETTES["07:00"]
+    if mins < 11 * 60:
+        return KRUKEAW_SLOT_PALETTES["09:30"]
+    if mins < 14 * 60:
+        return KRUKEAW_SLOT_PALETTES["12:00"]
+    if mins < 17 * 60:
+        return KRUKEAW_SLOT_PALETTES["15:30"]
+    if mins < 19 * 60 + 15:
+        return KRUKEAW_SLOT_PALETTES["18:00"]
+    return KRUKEAW_SLOT_PALETTES["20:00"]
+
+
+def _draw_polka_bg(w: int, h: int, fonts_dir: Path, palette: dict[str, object] | None = None) -> Image.Image:
+    """Signature comic polka-dot paper backdrop themed per KruKeaw time slot."""
+    pal = palette or KRUKEAW_SLOT_PALETTES["07:00"]
+    bg = Image.new("RGBA", (w, h), pal["bg"])  # type: ignore[arg-type]
     d = ImageDraw.Draw(bg)
-    # Soft peach polka dots
     step_x, step_y, rad = 96, 96, 10
     for row, y in enumerate(range(36, h, step_y)):
         off = 48 if row % 2 else 0
         for x in range(28 + off, w, step_x):
-            d.ellipse([x - rad, y - rad, x + rad, y + rad], fill=(246, 214, 200, 175))
+            d.ellipse([x - rad, y - rad, x + rad, y + rad], fill=pal["dots"])  # type: ignore[arg-type]
 
     # Faint playful math symbols scattered in margins
     f_sym = ImageFont.truetype(str((fonts_dir / "Kanit-Bold.ttf").resolve()), 52)
     sym_pos = [("+", 56, 360), ("÷", w - 102, 420), ("%", 44, 790), ("-", w - 92, 860), ("=", 58, 1180), ("×", w - 105, 1210)]
     for s, sx, sy in sym_pos:
         if sy < h - 80:
-            d.text((sx, sy), s, font=f_sym, fill=(195, 178, 168, 130))
+            d.text((sx, sy), s, font=f_sym, fill=pal["sym"])  # type: ignore[arg-type]
 
-    # 4 colorful comic starbursts with thick black outline
-    _draw_starburst(d, 78, 225, 36, 16, 8, (59, 130, 246, 255))     # blue
-    _draw_starburst(d, w - 78, 225, 38, 17, 8, (239, 68, 68, 255))  # red
+    s0, s1, s2, s3 = pal["stars"]  # type: ignore[misc]
+    _draw_starburst(d, 78, 225, 36, 16, 8, s0)
+    _draw_starburst(d, w - 78, 225, 38, 17, 8, s1)
     if h > 1400:
-        _draw_starburst(d, 80, 1165, 34, 15, 8, (34, 197, 94, 255))     # green
-        _draw_starburst(d, w - 82, 1185, 38, 17, 8, (250, 204, 21, 255))  # yellow
+        _draw_starburst(d, 80, 1165, 34, 15, 8, s2)
+        _draw_starburst(d, w - 82, 1185, 38, 17, 8, s3)
     else:
-        _draw_starburst(d, 80, 960, 32, 14, 8, (34, 197, 94, 255))
-        _draw_starburst(d, w - 80, 960, 34, 15, 8, (250, 204, 21, 255))
+        _draw_starburst(d, 80, 960, 32, 14, 8, s2)
+        _draw_starburst(d, w - 80, 960, 34, 15, 8, s3)
     return bg
 
 
-def _draw_red_tape_banner(canvas: Image.Image, cx: int, cy: int, text: str, font_path: Path, font_size: int = 58, max_w: int = 840, angle: float = 2.0) -> None:
-    """Signature red jagged washi-tape banner tilted slightly with thick black outline."""
+def _draw_red_tape_banner(
+    canvas: Image.Image,
+    cx: int,
+    cy: int,
+    text: str,
+    font_path: Path,
+    font_size: int = 58,
+    max_w: int = 840,
+    angle: float = 2.0,
+    fill_color: tuple[int, int, int, int] = (255, 56, 56, 255),
+) -> None:
+    """Signature jagged washi-tape banner tilted slightly with thick black outline."""
     clean = _clean_text(text)
     sz = font_size
     font = ImageFont.truetype(str(font_path.resolve()), sz)
@@ -210,7 +309,6 @@ def _draw_red_tape_banner(canvas: Image.Image, cx: int, cy: int, text: str, font
     sd = ImageDraw.Draw(strip)
 
     x0, y0, x1, y1 = pad, pad, pad + bw, pad + bh
-    # Jagged torn tape polygon
     j = 14
     poly = [
         (x0, y0), (x1, y0),
@@ -218,10 +316,9 @@ def _draw_red_tape_banner(canvas: Image.Image, cx: int, cy: int, text: str, font
         (x0, y1),
         (x0 + j, y0 + bh * 0.75), (x0, y0 + bh * 0.50), (x0 + j, y0 + bh * 0.25),
     ]
-    # Hard comic shadow
     shadow_poly = [(px + 6, py + 7) for px, py in poly]
     sd.polygon(shadow_poly, fill=(24, 24, 27, 255))
-    sd.polygon(poly, fill=(255, 56, 56, 255), outline=(24, 24, 27, 255), width=6)
+    sd.polygon(poly, fill=fill_color, outline=(24, 24, 27, 255), width=6)
 
     tx = pad + (bw - tw) // 2
     ty = pad + (bh - (bbox[3] - bbox[1])) // 2 - bbox[1]
@@ -230,8 +327,18 @@ def _draw_red_tape_banner(canvas: Image.Image, cx: int, cy: int, text: str, font
     canvas.alpha_composite(rot, (cx - rot.width // 2, cy - rot.height // 2))
 
 
-def _draw_black_sticker_pill(canvas: Image.Image, cx: int, cy: int, text: str, font_path: Path, font_size: int = 44, max_w: int = 920, angle: float = 2.0) -> None:
-    """Signature tilted matte-black comic subtitle pill with crisp white border & shadow."""
+def _draw_black_sticker_pill(
+    canvas: Image.Image,
+    cx: int,
+    cy: int,
+    text: str,
+    font_path: Path,
+    font_size: int = 44,
+    max_w: int = 920,
+    angle: float = 2.0,
+    fill_color: tuple[int, int, int, int] = (28, 28, 32, 255),
+) -> None:
+    """Signature tilted matte comic subtitle pill with crisp white border & shadow."""
     clean = _clean_text(text)
     if not clean:
         return
@@ -251,7 +358,7 @@ def _draw_black_sticker_pill(canvas: Image.Image, cx: int, cy: int, text: str, f
     sd = ImageDraw.Draw(sticker)
     x0, y0, x1, y1 = pad, pad, pad + pw, pad + ph
     sd.rounded_rectangle([x0 + 5, y0 + 6, x1 + 5, y1 + 6], radius=24, fill=(24, 24, 27, 130))
-    sd.rounded_rectangle([x0, y0, x1, y1], radius=24, fill=(28, 28, 32, 255), outline=(255, 255, 255, 255), width=5)
+    sd.rounded_rectangle([x0, y0, x1, y1], radius=24, fill=fill_color, outline=(255, 255, 255, 255), width=5)
     tx = pad + (pw - tw) // 2
     ty = pad + (ph - (bbox[3] - bbox[1])) // 2 - bbox[1]
     sd.text((tx, ty), clean, font=font, fill=(255, 255, 255, 255))
@@ -298,16 +405,20 @@ def _split_subtitle_chunks(spoken_script: str) -> list[str]:
     return chunks[:3]
 
 
-def render_krukeaw_photo_card(*, post: KruKeawPost, fonts_dir: Path, output_path: Path) -> Path:
+def render_krukeaw_photo_card(*, post: KruKeawPost, fonts_dir: Path, output_path: Path, slot_time: str | None = None) -> Path:
     w, h = 1080, 1350
-    canvas = _draw_polka_bg(w, h, fonts_dir)
+    pal = resolve_krukeaw_palette(slot_time)
+    tape_col = pal["tape"]  # type: ignore[assignment]
+    accent_col = pal["accent"]  # type: ignore[assignment]
+    pill_col = pal["pill"]  # type: ignore[assignment]
+    canvas = _draw_polka_bg(w, h, fonts_dir, palette=pal)
     font_b = fonts_dir / "Kanit-Bold.ttf"
     f_head = ImageFont.truetype(str(font_b.resolve()), 44)
     f_bul = ImageFont.truetype(str((fonts_dir / "Kanit-Medium.ttf").resolve()), 30)
     f_meta = ImageFont.truetype(str((fonts_dir / "Kanit-Medium.ttf").resolve()), 24)
 
-    # Signature Red Tape Header Banner
-    _draw_red_tape_banner(canvas, w // 2, 118, post.category, font_b, font_size=46, max_w=760, angle=2.0)
+    # Signature Jagged Tape Header Banner (slot-colored!)
+    _draw_red_tape_banner(canvas, w // 2, 118, post.category, font_b, font_size=46, max_w=760, angle=2.0, fill_color=tape_col)  # type: ignore[arg-type]
 
     # Big White Comic Board Card with hard black shadow
     d = ImageDraw.Draw(canvas)
@@ -320,10 +431,10 @@ def render_krukeaw_photo_card(*, post: KruKeawPost, fonts_dir: Path, output_path
         d.text(((w - f_head.getlength(line)) / 2, ty), line, font=f_head, fill=(24, 24, 27, 255))
         ty += 60
 
-    d.line([(x0 + 64, ty + 16), (x1 - 64, ty + 16)], fill=(255, 56, 56, 255), width=5)
+    d.line([(x0 + 64, ty + 16), (x1 - 64, ty + 16)], fill=accent_col, width=5)  # type: ignore[arg-type]
     by = ty + 48
     for idx, b in enumerate(post.bullets[:3]):
-        d.ellipse([x0 + 48, by + 6, x0 + 90, by + 48], fill=(255, 56, 56, 255), outline=(24, 24, 27, 255), width=4)
+        d.ellipse([x0 + 48, by + 6, x0 + 90, by + 48], fill=tape_col, outline=(24, 24, 27, 255), width=4)  # type: ignore[arg-type]
         d.text((x0 + 61, by + 9), str(idx + 1), font=f_meta, fill=(255, 255, 255, 255))
         for bl in _wrap_text(b, f_bul, x1 - x0 - 165, max_lines=3):
             if by + 42 < y1 - 24:
@@ -336,7 +447,7 @@ def render_krukeaw_photo_card(*, post: KruKeawPost, fonts_dir: Path, output_path
     if teach is not None:
         _paste_contain(canvas, teach, (115, 935, 480, 1305))
 
-    _draw_black_sticker_pill(canvas, 735, 1085, "krukeaw.online", font_b, font_size=38, max_w=420, angle=-2.0)
+    _draw_black_sticker_pill(canvas, 735, 1085, "krukeaw.online", font_b, font_size=38, max_w=420, angle=-2.0, fill_color=pill_col)  # type: ignore[arg-type]
     d = ImageDraw.Draw(canvas)
     today = datetime.now(ZoneInfo("Asia/Bangkok")).strftime("%d/%m/%Y")
     foot = f"ลิงก์ฟรีอยู่ในคอมเมนต์แรกค่ะ • {today}"
@@ -472,8 +583,13 @@ def _extract_env(wav_path: Path, n_frames: int, fps: int) -> np.ndarray:
     return env
 
 
-def render_krukeaw_reel(*, post: KruKeawPost, fonts_dir: Path, work_dir: Path, output_path: Path) -> tuple[Path, float]:
+def render_krukeaw_reel(*, post: KruKeawPost, fonts_dir: Path, work_dir: Path, output_path: Path, slot_time: str | None = None) -> tuple[Path, float]:
     w, h, fps, fade_frames = 1080, 1920, 30, 8
+    pal = resolve_krukeaw_palette(slot_time)
+    tape_col = pal["tape"]  # type: ignore[assignment]
+    accent_col = pal["accent"]  # type: ignore[assignment]
+    hl_box_col = pal["hl_box"]  # type: ignore[assignment]
+    pill_col = pal["pill"]  # type: ignore[assignment]
     font_b = fonts_dir / "Kanit-Bold.ttf"
     f_head = ImageFont.truetype(str(font_b.resolve()), 62)
     f_sub = ImageFont.truetype(str((fonts_dir / "Kanit-Medium.ttf").resolve()), 40)
@@ -490,11 +606,11 @@ def render_krukeaw_reel(*, post: KruKeawPost, fonts_dir: Path, work_dir: Path, o
         subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(wav), "-af", f"apad=whole_dur={n_f / fps:.4f}", "-ar", "44100", "-ac", "2", str(pad_wav)], check=True)
         aligned_wavs.append(pad_wav)
 
-        # Base frame matching @คณิตติดสปีด exact layout
-        canvas = _draw_polka_bg(w, h, fonts_dir)
+        # Base frame themed per time slot (classic comic polka-dot layout!)
+        canvas = _draw_polka_bg(w, h, fonts_dir, palette=pal)
 
-        # 1. Signature Red Jagged Tape Banner at Top
-        _draw_red_tape_banner(canvas, w // 2, 240, beat.tag or post.category, font_b, font_size=56, max_w=780, angle=(2.0 if idx % 2 == 0 else -2.0))
+        # 1. Signature Jagged Tape Banner at Top (slot-colored!)
+        _draw_red_tape_banner(canvas, w // 2, 240, beat.tag or post.category, font_b, font_size=56, max_w=780, angle=(2.0 if idx % 2 == 0 else -2.0), fill_color=tape_col)  # type: ignore[arg-type]
 
         # 2. Big Center Comic White Shape (Circle on Hook Beat 0, Bold Rounded Board on Step Beats 1..3)
         d = ImageDraw.Draw(canvas)
@@ -514,7 +630,7 @@ def render_krukeaw_reel(*, post: KruKeawPost, fonts_dir: Path, work_dir: Path, o
             if slines:
                 hy += 14
                 for bl in slines:
-                    d.text(((w - sf.getlength(bl)) / 2, hy), bl, font=sf, fill=(239, 68, 68, 255))
+                    d.text(((w - sf.getlength(bl)) / 2, hy), bl, font=sf, fill=accent_col)  # type: ignore[arg-type]
                     hy += 36
         else:
             x0, y0, x1, y1 = 104, 415, w - 104, 965
@@ -530,7 +646,7 @@ def render_krukeaw_reel(*, post: KruKeawPost, fonts_dir: Path, work_dir: Path, o
                 sf, blines = _fit_and_wrap_headline(beat.bullet, fonts_dir / "Kanit-Medium.ttf", x1 - x0 - 150, start_size=38, min_size=28, max_lines=2)
                 by = max(hy + 34, y1 - 190)
                 bh = len(blines) * int(sf.size * 1.28) + 40
-                d.rounded_rectangle([x0 + 48, by, x1 - 48, by + bh], radius=24, fill=(255, 244, 200, 255), outline=(24, 24, 27, 255), width=5)
+                d.rounded_rectangle([x0 + 48, by, x1 - 48, by + bh], radius=24, fill=hl_box_col, outline=(24, 24, 27, 255), width=5)  # type: ignore[arg-type]
                 ty = by + 20
                 for bl in blines:
                     d.text(((w - sf.getlength(bl)) / 2, ty), bl, font=sf, fill=(24, 24, 27, 255))
@@ -544,17 +660,17 @@ def render_krukeaw_reel(*, post: KruKeawPost, fonts_dir: Path, work_dir: Path, o
 
         # Subtle site tag + date top corner
         d = ImageDraw.Draw(canvas)
-        tag_top = f"krukeaw.online • {today_str}"
+        tag_top = f"krukeaw.online • {pal['label']} • {today_str}"
         d.text(((w - f_meta.getlength(tag_top)) / 2, 112), tag_top, font=f_meta, fill=(95, 86, 82, 220))
 
         base_rgb = np.asarray(canvas.convert("RGB"), dtype=np.uint8)
 
-        # 4. Dynamic chunked Black Tilted Subtitle Sticker Pill at y=1115 (matching reference `ทำไมวงกลม`!)
+        # 4. Dynamic chunked Tilted Subtitle Sticker Pill at y=1110 (slot-colored!)
         chunks = _split_subtitle_chunks(beat.spoken_script)
         sub_frames = []
         for ch in chunks:
             f_copy = canvas.copy()
-            _draw_black_sticker_pill(f_copy, w // 2, 1110, ch, font_b, font_size=44, max_w=900, angle=2.0)
+            _draw_black_sticker_pill(f_copy, w // 2, 1110, ch, font_b, font_size=44, max_w=900, angle=2.0, fill_color=pill_col)  # type: ignore[arg-type]
             sub_frames.append(np.asarray(f_copy.convert("RGB"), dtype=np.uint8))
 
         beat_specs.append({"n_f": len(env), "sub_frames": sub_frames, "base": base_rgb})
