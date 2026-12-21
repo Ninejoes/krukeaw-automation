@@ -673,7 +673,16 @@ def render_krukeaw_reel(*, post: KruKeawPost, fonts_dir: Path, work_dir: Path, o
         # Base frame themed & structurally laid out per time slot!
         layout = str(pal.get("layout", "classic_center"))
         canvas = _draw_polka_bg(w, h, fonts_dir, palette=pal)
-        pose_name = _pick_pose_for_text(f"{beat.tag} {beat.headline} {beat.bullet}", idx, total=len(post.beats))
+        # Default distinct mascot pose per slot (never repeat the same clipboard pose across slots!)
+        slot_default_poses = {
+            "classic_center": "01_greeting.png",
+            "split_flashcard": "24_calculator.png",
+            "arcade_split": "10_tablet.png",
+            "clipboard_poster": "11_checklist.png",
+            "top_mascot_board": "03_idea.png",
+            "speech_bubble_quiz": "13_trophy.png",
+        }
+        pose_name = slot_default_poses.get(layout, _pick_pose_for_text(f"{beat.tag} {beat.headline} {beat.bullet}", idx, total=len(post.beats)))
         body = _load_mascot(pose_name)
         d = ImageDraw.Draw(canvas)
         tag_top = f"krukeaw.online • {pal['label']} • {today_str}"
@@ -682,37 +691,37 @@ def render_krukeaw_reel(*, post: KruKeawPost, fonts_dir: Path, work_dir: Path, o
         pill_cx, pill_cy, pill_ang = w // 2, 1110, 2.0
 
         if layout == "arcade_split":
-            # 12:00 Layout: Tilted Tape Top-Left, Card on LEFT, Big Mascot Standing on RIGHT!
-            _draw_red_tape_banner(canvas, 390, 235, beat.tag or post.category, font_b, font_size=50, max_w=640, angle=-2.5, fill_color=tape_col)  # type: ignore[arg-type]
+            # 12:00 Layout: Tilted Tape Top-Left, Card cleanly ABOVE, Big Mascot cleanly BELOW-RIGHT (ZERO overlap!)
+            _draw_red_tape_banner(canvas, 405, 225, beat.tag or post.category, font_b, font_size=50, max_w=640, angle=-2.5, fill_color=tape_col)  # type: ignore[arg-type]
             d = ImageDraw.Draw(canvas)
-            x0, y0, x1, y1 = 62, 375, 695, 1015
+            x0, y0, x1, y1 = 64, 345, 765, 925
             d.rounded_rectangle([x0 + 10, y0 + 12, x1 + 10, y1 + 12], radius=44, fill=(24, 24, 27, 255))
             d.rounded_rectangle([x0, y0, x1, y1], radius=44, fill=(255, 255, 255, 255), outline=(24, 24, 27, 255), width=10)
-            hf, hlines = _fit_and_wrap_headline(beat.headline or post.title, font_b, x1 - x0 - 80, start_size=52, min_size=34, max_lines=3)
-            hy = y0 + 78
+            hf, hlines = _fit_and_wrap_headline(beat.headline or post.title, font_b, x1 - x0 - 80, start_size=50, min_size=34, max_lines=3)
+            hy = y0 + 68
             for hl in hlines:
                 d.text((x0 + 44, hy), hl, font=hf, fill=(24, 24, 27, 255))
                 hy += int(hf.size * 1.28)
             if beat.bullet:
                 sf, blines = _fit_and_wrap_headline(beat.bullet, fonts_dir / "Kanit-Medium.ttf", x1 - x0 - 110, start_size=34, min_size=26, max_lines=3)
-                by = max(hy + 28, y1 - 210)
-                bh = len(blines) * int(sf.size * 1.3) + 36
+                by = max(hy + 26, y1 - 195)
+                bh = len(blines) * int(sf.size * 1.3) + 34
                 d.rounded_rectangle([x0 + 36, by, x1 - 36, by + bh], radius=22, fill=hl_box_col, outline=(24, 24, 27, 255), width=5)  # type: ignore[arg-type]
-                ty = by + 18
+                ty = by + 17
                 for bl in blines:
                     d.text((x0 + 58, ty), bl, font=sf, fill=(24, 24, 27, 255))
                     ty += int(sf.size * 1.3)
             if body is not None:
-                _paste_contain(canvas, body, (695, 690, 1060, 1210))
-            pill_cx, pill_cy, pill_ang = w // 2, 1360, -1.5
+                _paste_contain(canvas, body, (575, 945, 1020, 1410))
+            pill_cx, pill_cy, pill_ang = w // 2, 1520, -1.5
 
         elif layout == "top_mascot_board":
-            # 18:00 Layout: KruKaew Mascot Peeks ABOVE a Tall Ruled Notebook Board!
+            # 18:00 Layout: KruKaew Mascot clearly ABOVE Tape Banner (ZERO overlap with chin or hands!)
             if body is not None:
-                _paste_contain(canvas, body, (w // 2 - 200, 155, w // 2 + 200, 545))
-            _draw_red_tape_banner(canvas, w // 2, 548, beat.tag or post.category, font_b, font_size=48, max_w=700, angle=-1.5, fill_color=tape_col)  # type: ignore[arg-type]
+                _paste_contain(canvas, body, (w // 2 - 175, 148, w // 2 + 175, 470))
+            _draw_red_tape_banner(canvas, w // 2, 540, beat.tag or post.category, font_b, font_size=48, max_w=700, angle=-1.5, fill_color=tape_col)  # type: ignore[arg-type]
             d = ImageDraw.Draw(canvas)
-            x0, y0, x1, y1 = 92, 610, w - 92, 1215
+            x0, y0, x1, y1 = 92, 622, w - 92, 1235
             d.rounded_rectangle([x0 + 10, y0 + 12, x1 + 10, y1 + 12], radius=40, fill=(24, 24, 27, 255))
             d.rounded_rectangle([x0, y0, x1, y1], radius=40, fill=(255, 255, 255, 255), outline=(24, 24, 27, 255), width=10)
             for ry in range(y0 + 115, y1 - 40, 74):
@@ -731,7 +740,7 @@ def render_krukeaw_reel(*, post: KruKeawPost, fonts_dir: Path, work_dir: Path, o
                 for bl in blines:
                     d.text(((w - sf.getlength(bl)) / 2, ty), bl, font=sf, fill=(24, 24, 27, 255))
                     ty += int(sf.size * 1.3)
-            pill_cx, pill_cy, pill_ang = w // 2, 1390, 1.5
+            pill_cx, pill_cy, pill_ang = w // 2, 1410, 1.5
 
         elif layout == "speech_bubble_quiz":
             # 20:00 Layout: Big Comic Speech Bubble Top-Right pointing down-left to Mascot Bottom-Left!
