@@ -69,6 +69,21 @@ class KruKeawTests(unittest.TestCase):
         self.assertEqual(cid, "c1")
         self.assertIn("https://www.krukeaw.online/games", mp.call_args.kwargs["data"]["message"])
 
+    def test_main_import_and_recent_post_guard(self) -> None:
+        import json
+        from datetime import datetime, timezone
+        import main as krukeaw_main
+
+        with tempfile.TemporaryDirectory() as td:
+            hp = Path(td) / "posted_items.json"
+            now_iso = datetime.now(timezone.utc).isoformat()
+            hp.write_text(json.dumps({"posted": [{"title": "recent", "published_at": now_iso}]}), encoding="utf-8")
+            too_soon, _ = krukeaw_main._posted_within_minutes(45, history_path=hp)
+            self.assertTrue(too_soon)
+            hp.write_text(json.dumps({"posted": [{"title": "old", "published_at": "2020-01-01T00:00:00+00:00"}]}), encoding="utf-8")
+            too_soon_old, _ = krukeaw_main._posted_within_minutes(45, history_path=hp)
+            self.assertFalse(too_soon_old)
+
 
 if __name__ == "__main__":
     unittest.main()

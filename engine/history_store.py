@@ -12,6 +12,18 @@ import requests
 DEFAULT_HISTORY_PATH = Path(__file__).resolve().parent.parent / "history" / "posted_items.json"
 
 
+def load_posted_items(history_path: Path | None = None) -> list[dict[str, object]]:
+    path = history_path or DEFAULT_HISTORY_PATH
+    if not path.is_file():
+        return []
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        rows = data.get("posted", [])
+        return [r for r in rows if isinstance(r, dict)]
+    except Exception:
+        return []
+
+
 def load_posted_titles(history_path: Path | None = None) -> list[str]:
     path = history_path or DEFAULT_HISTORY_PATH
     titles: list[str] = []
