@@ -1,13 +1,6 @@
 name: KruKeaw Facebook Publisher
 
 on:
-  schedule:
-    - cron: '7 0 * * *'   # ~07:07 ICT (07:00 slot - reel)
-    - cron: '37 2 * * *'  # ~09:37 ICT (09:30 slot - photo-post)
-    - cron: '7 5 * * *'   # ~12:07 ICT (12:00 slot - reel)
-    - cron: '37 8 * * *'  # ~15:37 ICT (15:30 slot - photo-post)
-    - cron: '7 11 * * *'  # ~18:07 ICT (18:00 slot - reel)
-    - cron: '7 13 * * *'  # ~20:07 ICT (20:00 slot - reel)
   workflow_dispatch:
     inputs:
       mode:
