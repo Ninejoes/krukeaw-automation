@@ -214,25 +214,35 @@ KRUKEAW_EPISODES: list[dict[str, Any]] = [
 def _call_gemini_json(system_prompt: str, user_prompt: str, api_key: str) -> dict[str, Any] | None:
     if not api_key:
         return None
+    import time
+
     for model in GEMINI_MODELS:
-        try:
-            r = requests.post(
-                f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}",
-                json={
-                    "systemInstruction": {"parts": [{"text": system_prompt}]},
-                    "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
-                    "generationConfig": {"temperature": 0.7, "maxOutputTokens": 2048, "responseMimeType": "application/json"},
-                },
-                timeout=35,
-            )
-            if not r.ok:
-                logger.warning("Gemini (%s) HTTP %s", model, r.status_code)
-                continue
-            txt = r.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
-            txt = re.sub(r"^```json\s*|\s*```$", "", txt)
-            return json.loads(txt)
-        except Exception as exc:
-            logger.warning("Gemini (%s) error: %s", model, exc)
+        for attempt in range(2):
+            try:
+                r = requests.post(
+                    f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}",
+                    json={
+                        "systemInstruction": {"parts": [{"text": system_prompt}]},
+                        "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
+                        "generationConfig": {"temperature": 0.7, "maxOutputTokens": 2048, "responseMimeType": "application/json"},
+                    },
+                    timeout=30,
+                )
+                if r.ok:
+                    txt = r.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
+                    txt = re.sub(r"^```json\s*|\s*```$", "", txt)
+                    return json.loads(txt)
+                logger.warning("Gemini (%s) HTTP %s (attempt %d/2)", model, r.status_code, attempt + 1)
+                if r.status_code in (429, 500, 503) and attempt == 0:
+                    time.sleep(3)
+                    continue
+                break
+            except Exception as exc:
+                logger.warning("Gemini (%s) error (attempt %d/2): %s", model, attempt + 1, exc)
+                if attempt == 0:
+                    time.sleep(2)
+                    continue
+                break
     return None
 
 
