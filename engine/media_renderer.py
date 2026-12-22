@@ -611,20 +611,27 @@ def synthesize_thai_voice(text: str, out_wav: Path) -> float:
                 raw_audio.unlink(missing_ok=True)
 
     mp3_path = out_wav.with_suffix(".mp3")
+    clean_speech = _clean_text(text)
     last_exc: Exception | None = None
-    for attempt in range(1, 5):
+    # Note: omit non-default pitch on Edge-TTS v7+ (th-TH-PremwadeeNeural can close with 1006 on custom pitch).
+    for attempt, wait_s in enumerate((0.0, 3.0, 6.0, 12.0, 18.0), start=1):
+        if wait_s:
+            time.sleep(wait_s)
         try:
-            async def _run() -> None:
-                await edge_tts.Communicate(_clean_text(text), VOICE_NAME, rate="+0%", pitch="+1Hz").save(str(mp3_path))
+            mp3_path.unlink(missing_ok=True)
+            speech_txt = clean_speech if attempt < 4 else clean_speech.replace("!", "").replace("?", "")
 
-            asyncio.run(asyncio.wait_for(_run(), timeout=15))
-            if mp3_path.exists() and mp3_path.stat().st_size > 0:
+            async def _run() -> None:
+                await edge_tts.Communicate(speech_txt, VOICE_NAME, rate="+0%").save(str(mp3_path))
+
+            asyncio.run(asyncio.wait_for(_run(), timeout=25))
+            if mp3_path.exists() and mp3_path.stat().st_size > 200:
                 last_exc = None
                 break
         except Exception as exc:
             last_exc = exc
-            time.sleep(1.5 * attempt)
-    if last_exc is not None and not (mp3_path.exists() and mp3_path.stat().st_size > 0):
+            logger.warning("Edge-TTS female attempt %d/5 failed: %s", attempt, exc)
+    if last_exc is not None and not (mp3_path.exists() and mp3_path.stat().st_size > 200):
         raise last_exc
     subprocess.run(["ffmpeg", "-y", "-i", str(mp3_path), "-ar", "44100", "-ac", "2", str(out_wav)], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     mp3_path.unlink(missing_ok=True)
