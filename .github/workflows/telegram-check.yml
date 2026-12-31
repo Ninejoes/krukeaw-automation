@@ -1,0 +1,37 @@
+name: Telegram delivery check
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/telegram-check.yml']
+  workflow_dispatch:
+permissions: {}
+jobs:
+  test:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Verify Telegram delivery without publishing
+        env:
+          BOT: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          CHAT: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request, urllib.error
+          bot, chat = os.environ['BOT'], os.environ['CHAT']
+          if not bot or not chat:
+              raise SystemExit('Missing Telegram settings')
+          text = '✅ ครูแก้ว • ทดสอบระบบรายงาน Telegram สำเร็จ ไม่มีการโพสต์วิดีโอในรอบทดสอบนี้'
+          payload = json.dumps(dict(chat_id=chat, text=text)).encode()
+          try:
+              req = urllib.request.Request('https://api.telegram.org/bot' + bot + '/sendMessage', payload, {'Content-Type': 'application/json'})
+              with urllib.request.urlopen(req, timeout=15) as response:
+                  data = json.load(response)
+          except urllib.error.HTTPError as err:
+              raise SystemExit(f'Telegram HTTP {err.code}') from None
+          except Exception:
+              raise SystemExit('Telegram connection failed') from None
+          if not data.get('ok') or str(data['result']['chat']['id']) != chat or not data['result']['message_id']:
+              raise SystemExit('Delivery not confirmed')
+          print('Telegram confirmed delivery to configured chat')
+          PY
