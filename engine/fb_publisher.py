@@ -89,7 +89,9 @@ def publish_fb_photo_post(image_path: Path, post: KruKeawPost) -> str:
         raise RuntimeError(f"FB Photo Post failed ({r.status_code}): {r.text[:300]}")
     pid = r.json().get("post_id") or r.json().get("id") or ""
     fb_url = f"https://www.facebook.com/{pid}" if pid else "published"
-    if fb_url.startswith("http"):
+    resource = (post.source_url or "").split("?", 1)[0].rstrip("/")
+    if (fb_url.startswith("http") and resource.endswith(("/worksheet", "/teaching-media"))
+            and any(word in post.caption for word in ("ใบงาน", "ดาวน์โหลด", "สื่อการสอน", "PDF"))):
         post_first_comment(fb_url, token, post.source_url, page_id=page_id)
     return fb_url
 
@@ -156,7 +158,4 @@ def publish_fb_reel(video_path: Path, post: KruKeawPost) -> str:
         vid = raw_pid
     pid = f"{page_id}_{raw_pid}" if raw_pid and "_" not in str(raw_pid) else (raw_pid or vid)
     fb_url = f"https://www.facebook.com/{page_id}_{raw_pid}" if raw_pid and "_" not in str(raw_pid) else f"https://www.facebook.com/{pid}"
-    # Give Facebook ~18s to finish publishing the Reel object before posting the first comment
-    time.sleep(18)
-    post_first_comment(fb_url, token, post.source_url, page_id=page_id)
     return fb_url
