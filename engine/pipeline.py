@@ -12,6 +12,35 @@ from engine.history_store import load_posted_titles, record_posted_item
 
 
 
+def _report_post(page, post, fb, yt=None):
+    import logging
+    import requests
+
+    log = logging.getLogger(__name__)
+    token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
+    chat = os.getenv("TELEGRAM_CHAT_ID", "").strip()
+    if not token or not chat:
+        log.warning("Telegram not configured")
+        return
+    status = f"✅ {page}\n{post.title}\nFacebook {fb}"
+    if yt and str(yt).startswith("https://"):
+        status += f"\nYouTube {yt}"
+    try:
+        caption = post.caption.strip()
+        for message in [status] + [caption[n:n+4000] for n in range(0, len(caption), 4000)]:
+            result = requests.post(
+                f"https://api.telegram.org/bot{token}/sendMessage",
+                json={"chat_id": chat, "text": message, "disable_web_page_preview": True},
+                timeout=12,
+            )
+            if not result.ok or not result.json().get("ok"):
+                log.warning("Telegram rejected message (HTTP %s)", result.status_code)
+                return
+        log.info("Telegram report sent")
+    except Exception:
+        log.warning("Telegram delivery failed")
+
+
 def _prepare_discussion(item, history, publishing):
     """Compare final titles before TTS. Avoid repeating a closing prompt on nearby posts."""
     import re
@@ -120,5 +149,6 @@ def run_publish_pipeline(
 
         if publish and str(fb).startswith("http"):
             record_posted_item(post.title, mode, fb, history_path=history_path, source_url=post.source_url)
+            _report_post("ครูแก้ว", post, fb)
 
         return {"title": post.title, "mode": mode, "output_path": str(out), "size": str(out.stat().st_size), "duration": duration, "facebook": fb}
