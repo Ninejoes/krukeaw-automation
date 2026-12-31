@@ -678,7 +678,12 @@ def render_krukeaw_reel(*, post: KruKeawPost, fonts_dir: Path, work_dir: Path, o
         aligned_wavs.append(pad_wav)
 
         # Base frame themed & structurally laid out per time slot!
-        layout = str(pal.get("layout", "classic_center"))
+        # Alternate quiz, worked example and answer boards without changing the slot palette.
+        layouts = ("classic_center", "arcade_split", "top_mascot_board", "speech_bubble_quiz")
+        variant = sum(map(ord, post.title)) % 4
+        layout = layouts[(variant + (3, 0, 1, 2)[idx % 4]) % 4]
+        if len(beat.headline or post.title) > 42:
+            layout = "top_mascot_board"
         canvas = _draw_polka_bg(w, h, fonts_dir, palette=pal)
         # Default distinct mascot pose per slot (never repeat the same clipboard pose across slots!)
         slot_default_poses = {
@@ -692,7 +697,7 @@ def render_krukeaw_reel(*, post: KruKeawPost, fonts_dir: Path, work_dir: Path, o
         pose_name = slot_default_poses.get(layout, _pick_pose_for_text(f"{beat.tag} {beat.headline} {beat.bullet}", idx, total=len(post.beats)))
         body = _load_mascot(pose_name)
         d = ImageDraw.Draw(canvas)
-        tag_top = f"krukeaw.online • {pal['label']} • {today_str}"
+        tag_top = f"ครูแก้ว • {pal['label']} • {idx + 1}/{len(post.beats)}"
         d.text(((w - f_meta.getlength(tag_top)) / 2, 104), tag_top, font=f_meta, fill=(95, 86, 82, 220))
 
         pill_cx, pill_cy, pill_ang = w // 2, 1110, 2.0
