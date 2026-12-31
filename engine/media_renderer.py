@@ -654,6 +654,90 @@ def _extract_env(wav_path: Path, n_frames: int, fps: int) -> np.ndarray:
     return env
 
 
+
+
+def _editorial_lines(canvas, text, font_path, x, y, width, height, size, color, center=False):
+    from PIL import ImageDraw, ImageFont
+    import unicodedata
+    draw = ImageDraw.Draw(canvas)
+    text = ' '.join((text or '').split())
+    for px in range(size, 23, -2):
+        font = ImageFont.truetype(str(font_path), px)
+        lines, part = [], ''
+        for char in text:
+            if font.getlength(part + char) > width - 10 and not unicodedata.category(char).startswith('M'):
+                cut = part.rfind(' ')
+                if cut < len(part) * .55:
+                    cut = len(part)
+                lines.append(part[:cut].strip())
+                part = part[cut:].strip()
+            part += char
+        lines.append(part.strip())
+        step = int(px * 1.48)
+        if step * len(lines) <= height:
+            break
+    cap = max(1, height // step)
+    if len(lines) > cap:
+        lines = lines[:cap]
+        lines[-1] = lines[-1][:-3] + '…'
+    for j, line in enumerate(lines):
+        left = x + (width - font.getlength(line)) / 2 if center else x
+        top = y + (height - step * len(lines)) / 2 + j * step
+        box = font.getbbox(line)
+        draw.text((left, top + (step - box[3] - box[1]) / 2), line, font=font, fill=color)
+
+def _motion_scene(post, idx, fonts_dir, env, fps, w, h):
+    from PIL import Image, ImageDraw, ImageOps
+    import math, unicodedata
+    beat = post.beats[idx]
+    font = fonts_dir / 'Kanit-Bold.ttf'
+    variant = (sum(map(ord, post.title)) + idx) % 3
+    n = len(env)
+    title = beat.headline or post.title
+    bullet = (beat.bullet or '').strip()
+    if bullet == title.strip():
+        bullet = ''
+    def label(*args):
+        _editorial_lines(base, args[0], font, *args[1:])
+    ink, accent, edge = '#132e46','#ae3614','#fff4d5'
+    base = Image.new('RGB',(1080,1920),edge)
+    d = ImageDraw.Draw(base)
+    for y in range(0,1920,56):
+        d.line((0,y,1080,y),fill='#ebdbbc',width=2)
+    d.rounded_rectangle((63,295,946,754),48,fill='#183a42')
+    label('ครูแก้ว   /   คณิตคิดสนุก',100,167,800,90,46,ink)
+    label(title,108,342,786,366,98,'#fff9d4',True)
+    body = _load_mascot(_pick_pose_for_text(title+bullet,idx,total=len(post.beats)))
+    left = variant == 2
+    if body is not None:
+        body.thumbnail((375,440))
+    label(bullet,462 if left else 95,845,438,324,54,ink,True)
+    chunks = _split_subtitle_chunks(beat.spoken_script) or ['']
+    weights = [max(1, len(c)) for c in chunks]
+    ends = np.cumsum(weights) * n / sum(weights)
+    last = -1
+    for frame in range(n):
+        t = frame / fps
+        part = min(len(chunks)-1, int(np.searchsorted(ends, frame, side='right')))
+        if part != last:
+            layer = base.copy()
+            _editorial_lines(layer, chunks[part], font, 96, 1290, 804, 222, 48, ink, True)
+            last = part
+        out = layer.copy()
+        pen = ImageDraw.Draw(out)
+        if body is not None:
+            out.paste(body,(70 if left else 539,785+int(11*math.sin(t*3))),body)
+        for k in range(5):
+            x = 123+k*158
+            pen.rounded_rectangle((x,1207,x+135,1226),8,fill=accent if k < 5*(frame+1)/n else '#cfbf9e')
+        pen.rectangle((100, 1550, 100 + int(794 * (idx + (frame+1)/n) / len(post.beats)), 1555), fill=accent)
+        if (w, h) != out.size:
+            wide = Image.new('RGB', (w,h), edge)
+            small = ImageOps.contain(out, (w,h))
+            wide.paste(small, ((w-small.width)//2, (h-small.height)//2))
+            out = wide
+        yield out.tobytes()
+
 def render_krukeaw_reel(*, post: KruKeawPost, fonts_dir: Path, work_dir: Path, output_path: Path, slot_time: str | None = None) -> tuple[Path, float]:
     w, h, fps, fade_frames = 1080, 1920, 30, 8
     pal = resolve_krukeaw_palette(slot_time)
@@ -676,175 +760,7 @@ def render_krukeaw_reel(*, post: KruKeawPost, fonts_dir: Path, work_dir: Path, o
         pad_wav = work_dir / f"beat_aligned_{idx:02d}.wav"
         subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(wav), "-af", f"apad=whole_dur={n_f / fps:.4f}", "-ar", "44100", "-ac", "2", str(pad_wav)], check=True)
         aligned_wavs.append(pad_wav)
-
-        # Base frame themed & structurally laid out per time slot!
-        # Alternate quiz, worked example and answer boards without changing the slot palette.
-        layouts = ("classic_center", "arcade_split", "top_mascot_board", "speech_bubble_quiz")
-        variant = sum(map(ord, post.title)) % 4
-        layout = layouts[(variant + (3, 0, 1, 2)[idx % 4]) % 4]
-        if len(beat.headline or post.title) > 42:
-            layout = "top_mascot_board"
-        canvas = _draw_polka_bg(w, h, fonts_dir, palette=pal)
-        # Default distinct mascot pose per slot (never repeat the same clipboard pose across slots!)
-        slot_default_poses = {
-            "classic_center": "01_greeting.png",
-            "split_flashcard": "24_calculator.png",
-            "arcade_split": "10_tablet.png",
-            "clipboard_poster": "11_checklist.png",
-            "top_mascot_board": "03_idea.png",
-            "speech_bubble_quiz": "13_trophy.png",
-        }
-        pose_name = slot_default_poses.get(layout, _pick_pose_for_text(f"{beat.tag} {beat.headline} {beat.bullet}", idx, total=len(post.beats)))
-        body = _load_mascot(pose_name)
-        d = ImageDraw.Draw(canvas)
-        tag_top = f"ครูแก้ว • {pal['label']} • {idx + 1}/{len(post.beats)}"
-        d.text(((w - f_meta.getlength(tag_top)) / 2, 104), tag_top, font=f_meta, fill=(95, 86, 82, 220))
-
-        pill_cx, pill_cy, pill_ang = w // 2, 1110, 2.0
-
-        if layout == "arcade_split":
-            # 12:00 Layout: Tilted Tape Top-Left, Card cleanly ABOVE, Big Mascot cleanly BELOW-RIGHT (ZERO overlap!)
-            _draw_red_tape_banner(canvas, 405, 225, beat.tag or post.category, font_b, font_size=50, max_w=640, angle=-2.5, fill_color=tape_col)  # type: ignore[arg-type]
-            d = ImageDraw.Draw(canvas)
-            x0, y0, x1, y1 = 64, 345, 765, 925
-            d.rounded_rectangle([x0 + 10, y0 + 12, x1 + 10, y1 + 12], radius=44, fill=(24, 24, 27, 255))
-            d.rounded_rectangle([x0, y0, x1, y1], radius=44, fill=(255, 255, 255, 255), outline=(24, 24, 27, 255), width=10)
-            hf, hlines = _fit_and_wrap_headline(beat.headline or post.title, font_b, x1 - x0 - 80, start_size=50, min_size=34, max_lines=3)
-            hy = y0 + 68
-            for hl in hlines:
-                d.text((x0 + 44, hy), hl, font=hf, fill=(24, 24, 27, 255))
-                hy += int(hf.size * 1.28)
-            if beat.bullet:
-                sf, blines = _fit_and_wrap_headline(beat.bullet, fonts_dir / "Kanit-Medium.ttf", x1 - x0 - 110, start_size=34, min_size=26, max_lines=3)
-                by = max(hy + 26, y1 - 195)
-                bh = len(blines) * int(sf.size * 1.3) + 34
-                d.rounded_rectangle([x0 + 36, by, x1 - 36, by + bh], radius=22, fill=hl_box_col, outline=(24, 24, 27, 255), width=5)  # type: ignore[arg-type]
-                ty = by + 17
-                for bl in blines:
-                    d.text((x0 + 58, ty), bl, font=sf, fill=(24, 24, 27, 255))
-                    ty += int(sf.size * 1.3)
-            if body is not None:
-                _paste_contain(canvas, body, (575, 945, 1020, 1410))
-            pill_cx, pill_cy, pill_ang = w // 2, 1520, -1.5
-
-        elif layout == "top_mascot_board":
-            # 18:00 Layout: KruKaew Mascot clearly ABOVE Tape Banner (ZERO overlap with chin or hands!)
-            if body is not None:
-                _paste_contain(canvas, body, (w // 2 - 175, 148, w // 2 + 175, 470))
-            _draw_red_tape_banner(canvas, w // 2, 540, beat.tag or post.category, font_b, font_size=48, max_w=700, angle=-1.5, fill_color=tape_col)  # type: ignore[arg-type]
-            d = ImageDraw.Draw(canvas)
-            x0, y0, x1, y1 = 92, 622, w - 92, 1235
-            d.rounded_rectangle([x0 + 10, y0 + 12, x1 + 10, y1 + 12], radius=40, fill=(24, 24, 27, 255))
-            d.rounded_rectangle([x0, y0, x1, y1], radius=40, fill=(255, 255, 255, 255), outline=(24, 24, 27, 255), width=10)
-            for ry in range(y0 + 115, y1 - 40, 74):
-                d.line([(x0 + 44, ry), (x1 - 44, ry)], fill=(224, 214, 248, 220), width=3)
-            hf, hlines = _fit_and_wrap_headline(beat.headline or post.title, font_b, x1 - x0 - 110, start_size=56, min_size=36, max_lines=3)
-            hy = y0 + 82
-            for hl in hlines:
-                d.text(((w - hf.getlength(hl)) / 2, hy), hl, font=hf, fill=(24, 24, 27, 255))
-                hy += int(hf.size * 1.3)
-            if beat.bullet:
-                sf, blines = _fit_and_wrap_headline(beat.bullet, fonts_dir / "Kanit-Medium.ttf", x1 - x0 - 140, start_size=38, min_size=28, max_lines=2)
-                by = max(hy + 40, y1 - 195)
-                bh = len(blines) * int(sf.size * 1.3) + 40
-                d.rounded_rectangle([x0 + 48, by, x1 - 48, by + bh], radius=24, fill=hl_box_col, outline=(24, 24, 27, 255), width=5)  # type: ignore[arg-type]
-                ty = by + 20
-                for bl in blines:
-                    d.text(((w - sf.getlength(bl)) / 2, ty), bl, font=sf, fill=(24, 24, 27, 255))
-                    ty += int(sf.size * 1.3)
-            pill_cx, pill_cy, pill_ang = w // 2, 1410, 1.5
-
-        elif layout == "speech_bubble_quiz":
-            # 20:00 Layout: Big Comic Speech Bubble Top-Right pointing down-left to Mascot Bottom-Left!
-            _draw_red_tape_banner(canvas, w // 2 + 60, 230, beat.tag or post.category, font_b, font_size=52, max_w=720, angle=2.5, fill_color=tape_col)  # type: ignore[arg-type]
-            d = ImageDraw.Draw(canvas)
-            x0, y0, x1, y1 = 128, 345, w - 68, 935
-            # Bubble shadow + triangular comic tail pointing down-left toward mascot
-            tail_s = [(290 + 10, y1 - 12 + 12), (210 + 10, y1 + 115 + 12), (425 + 10, y1 - 12 + 12)]
-            tail = [(290, y1 - 12), (210, y1 + 115), (425, y1 - 12)]
-            d.rounded_rectangle([x0 + 10, y0 + 12, x1 + 10, y1 + 12], radius=58, fill=(24, 24, 27, 255))
-            d.polygon(tail_s, fill=(24, 24, 27, 255))
-            d.rounded_rectangle([x0, y0, x1, y1], radius=58, fill=(255, 255, 255, 255), outline=(24, 24, 27, 255), width=10)
-            d.polygon(tail, fill=(255, 255, 255, 255), outline=(24, 24, 27, 255), width=10)
-            d.line([(294, y1 - 5), (421, y1 - 5)], fill=(255, 255, 255, 255), width=14)
-            hf, hlines = _fit_and_wrap_headline(beat.headline or post.title, font_b, x1 - x0 - 110, start_size=56, min_size=36, max_lines=3)
-            hy = y0 + 78
-            for hl in hlines:
-                d.text(((x0 + x1 - hf.getlength(hl)) / 2, hy), hl, font=hf, fill=(24, 24, 27, 255))
-                hy += int(hf.size * 1.28)
-            if beat.bullet:
-                sf, blines = _fit_and_wrap_headline(beat.bullet, fonts_dir / "Kanit-Medium.ttf", x1 - x0 - 140, start_size=36, min_size=26, max_lines=2)
-                by = max(hy + 26, y1 - 175)
-                bh = len(blines) * int(sf.size * 1.28) + 34
-                d.rounded_rectangle([x0 + 50, by, x1 - 50, by + bh], radius=24, fill=hl_box_col, outline=(24, 24, 27, 255), width=5)  # type: ignore[arg-type]
-                ty = by + 17
-                for bl in blines:
-                    d.text(((x0 + x1 - sf.getlength(bl)) / 2, ty), bl, font=sf, fill=(24, 24, 27, 255))
-                    ty += int(sf.size * 1.28)
-            if body is not None:
-                _paste_contain(canvas, body, (40, 1085, 480, 1590))
-            pill_cx, pill_cy, pill_ang = 720, 1265, -2.5
-
-        else:
-            # 07:00 Classic Polka Circle / Rounded Board (Mascot Bottom-Center)
-            _draw_red_tape_banner(canvas, w // 2, 240, beat.tag or post.category, font_b, font_size=56, max_w=780, angle=(2.0 if idx % 2 == 0 else -2.0), fill_color=tape_col)  # type: ignore[arg-type]
-            d = ImageDraw.Draw(canvas)
-            if idx == 0:
-                cx, cy, r = w // 2, 680, 290
-                d.ellipse([cx - r + 10, cy - r + 12, cx + r + 10, cy + r + 12], fill=(24, 24, 27, 255))
-                d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(255, 255, 255, 255), outline=(24, 24, 27, 255), width=10)
-                hf, hlines = _fit_and_wrap_headline(beat.headline or post.title, font_b, 470, start_size=56, min_size=36, max_lines=3)
-                sf = ImageFont.truetype(str((fonts_dir / "Kanit-Medium.ttf").resolve()), 27)
-                slines = _wrap_text(beat.bullet, sf, 410, max_lines=2) if beat.bullet else []
-                line_h = int(hf.size * 1.24)
-                total_h = len(hlines) * line_h + (len(slines) * 36 + 18 if slines else 0)
-                hy = cy - total_h // 2
-                for hl in hlines:
-                    d.text(((w - hf.getlength(hl)) / 2, hy), hl, font=hf, fill=(24, 24, 27, 255))
-                    hy += line_h
-                if slines:
-                    hy += 14
-                    for bl in slines:
-                        d.text(((w - sf.getlength(bl)) / 2, hy), bl, font=sf, fill=accent_col)  # type: ignore[arg-type]
-                        hy += 36
-            else:
-                x0, y0, x1, y1 = 104, 415, w - 104, 965
-                d.rounded_rectangle([x0 + 10, y0 + 12, x1 + 10, y1 + 12], radius=46, fill=(24, 24, 27, 255))
-                d.rounded_rectangle([x0, y0, x1, y1], radius=46, fill=(255, 255, 255, 255), outline=(24, 24, 27, 255), width=10)
-                hf, hlines = _fit_and_wrap_headline(beat.headline or post.title, font_b, x1 - x0 - 110, start_size=58, min_size=38, max_lines=2)
-                line_h = int(hf.size * 1.26)
-                hy = y0 + (260 - len(hlines) * line_h) // 2 + 40
-                for hl in hlines:
-                    d.text(((w - hf.getlength(hl)) / 2, hy), hl, font=hf, fill=(24, 24, 27, 255))
-                    hy += line_h
-                if beat.bullet:
-                    sf, blines = _fit_and_wrap_headline(beat.bullet, fonts_dir / "Kanit-Medium.ttf", x1 - x0 - 150, start_size=38, min_size=28, max_lines=2)
-                    by = max(hy + 34, y1 - 190)
-                    bh = len(blines) * int(sf.size * 1.28) + 40
-                    d.rounded_rectangle([x0 + 48, by, x1 - 48, by + bh], radius=24, fill=hl_box_col, outline=(24, 24, 27, 255), width=5)  # type: ignore[arg-type]
-                    ty = by + 20
-                    for bl in blines:
-                        d.text(((w - sf.getlength(bl)) / 2, ty), bl, font=sf, fill=(24, 24, 27, 255))
-                        ty += int(sf.size * 1.28)
-            if body is not None:
-                _paste_contain(canvas, body, (w // 2 - 235, 1255, w // 2 + 235, 1735))
-
-        base_rgb = np.asarray(canvas.convert("RGB"), dtype=np.uint8)
-
-        # Dynamic chunked Tilted Subtitle Sticker Pill placed per layout!
-        chunks = _split_subtitle_chunks(beat.spoken_script) or [""]
-        # Estimate reading time from visible Thai characters, excluding the silent tail.
-        import unicodedata
-        weights = [max(4, sum(1 for c in part if not c.isspace() and not unicodedata.combining(c))) for part in chunks]
-        ends = np.cumsum(weights) * (max(1, round(dur * fps)) / sum(weights))
-        sub_frames = []
-        sub_max_w = 560 if layout == "speech_bubble_quiz" else 900
-        for ch in chunks:
-            f_copy = canvas.copy()
-            _draw_black_sticker_pill(f_copy, pill_cx, pill_cy, ch, font_b, font_size=40 if layout == "speech_bubble_quiz" else 44, max_w=sub_max_w, angle=pill_ang, fill_color=pill_col)  # type: ignore[arg-type]
-            sub_frames.append(np.asarray(f_copy.convert("RGB"), dtype=np.uint8))
-
-        beat_specs.append({"n_f": len(env), "ends": ends, "sub_frames": sub_frames, "base": base_rgb})
+        beat_specs.append({'env': env})
 
     concat_txt = work_dir / "concat.txt"
     concat_txt.write_text("\n".join(f"file '{p.resolve()}'" for p in aligned_wavs), encoding="utf-8")
@@ -866,21 +782,9 @@ def render_krukeaw_reel(*, post: KruKeawPost, fonts_dir: Path, work_dir: Path, o
     )
     assert proc.stdin is not None
     try:
-        prev_tail = None
-        for spec in beat_specs:
-            n_f = int(spec["n_f"])
-            sub_frames: list[np.ndarray] = spec["sub_frames"]  # type: ignore[assignment]
-            last = None
-            for lf in range(n_f):
-                prog = lf / max(1, n_f - 1)
-                s_idx = min(len(sub_frames) - 1, int(np.searchsorted(spec["ends"], lf, side="right")))
-                cur = sub_frames[s_idx]
-                if prev_tail is not None and lf < fade_frames:
-                    cf = (lf + 1) / float(fade_frames + 1)
-                    cur = np.clip(prev_tail * (1.0 - cf) + cur * cf, 0, 255).astype(np.uint8)
-                proc.stdin.write(cur.tobytes())
-                last = cur
-            prev_tail = last
+        for idx, spec in enumerate(beat_specs):
+            for pixels in _motion_scene(post, idx, fonts_dir, spec['env'], fps, w, h):
+                proc.stdin.write(pixels)
         proc.stdin.close()
     finally:
         if proc.wait() != 0:
