@@ -751,27 +751,27 @@ def _motion_scene(post, idx, fonts_dir, env, fps, w, h):
     mascot_pos = (0, 0)
     mascot_size = (420, 460)
     if layout == 0:
-        # Beat 0: Stage arch + mascot holding idea + white speech sticker bubble
-        d.arc((90, 160, 910, 980), start=180, end=360, fill=hdr_bg, width=28)
-        d.arc((122, 192, 878, 948), start=180, end=360, fill="#ffffff", width=8)
+        # Beat 0: Stage arch + mascot holding idea + full-width white speech sticker bubble
+        d.arc((90, 160, 990, 980), start=180, end=360, fill=hdr_bg, width=28)
+        d.arc((122, 192, 958, 948), start=180, end=360, fill="#ffffff", width=8)
         # Bunting flags
         for k in range(5):
-            fx = 180 + k * 140
+            fx = 185 + k * 145
             d.polygon([(fx, 148), (fx + 105, 148), (fx + 52, 224)], fill=hdr_bg if k % 2 == 0 else "#ffd43b", outline=ink)
         # White rounded speech sticker at bottom-middle
-        d.rounded_rectangle((74, 792, 926, 1188), radius=54, fill=sticker, outline=ink, width=8)
-        label(title, 106, 818, 788, 210, 62, ink, True)
+        d.rounded_rectangle((68, 790, 1012, 1186), radius=54, fill=sticker, outline=ink, width=8)
+        label(title, 102, 824, 876, 220, 70, ink, True)
         if bullet:
-            d.rounded_rectangle((176, 1054, 824, 1152), radius=34, fill=hdr_bg)
-            label(bullet, 200, 1062, 600, 82, 40, "#ffffff", True)
+            d.rounded_rectangle((164, 1058, 916, 1152), radius=34, fill=hdr_bg)
+            label(bullet, 192, 1066, 696, 80, 42, "#ffffff", True)
         mascot_size = (440, 470)
-        mascot_pos = (280, 310)
+        mascot_pos = (320, 310)
     elif layout == 1:
         # Beat 1: Countdown pause clock ("คิดในใจก่อน" + big number)
-        d.rounded_rectangle((130, 178, 870, 316), radius=64, fill="#ffd43b", outline=ink, width=8)
-        label("คิดในใจก่อน!", 156, 188, 700, 116, 62, ink, True)
+        d.rounded_rectangle((130, 178, 950, 316), radius=64, fill="#ffd43b", outline=ink, width=8)
+        label("คิดในใจก่อน!", 156, 188, 768, 116, 62, ink, True)
         # Giant circular timer dial
-        cx, cy, r = 500, 610, 226
+        cx, cy, r = 540, 610, 226
         d.ellipse((cx - r, cy - r, cx + r, cy + r), fill="#2d86de", outline=ink, width=10)
         d.ellipse((cx - r + 24, cy - r + 24, cx + r - 24, cy + r - 24), fill="#4ba3f7", outline="#ffffff", width=6)
         for deg in range(0, 360, 30):
@@ -780,38 +780,44 @@ def _motion_scene(post, idx, fonts_dir, env, fps, w, h):
             x2, y2 = cx + int((r - 60) * math.cos(ang)), cy + int((r - 60) * math.sin(ang))
             d.line((x1, y1, x2, y2), fill="#ffffff", width=6)
         label("3", cx - 120, cy - 120, 240, 240, 178, "#ffffff", True)
-        d.rounded_rectangle((74, 880, 560, 1188), radius=42, fill=sticker, outline=ink, width=7)
-        label(title, 98, 902, 440, 178, 48, ink, True)
+        d.rounded_rectangle((68, 882, 608, 1188), radius=42, fill=sticker, outline=ink, width=7)
+        label(title, 96, 908, 484, 178, 52, ink, True)
         if bullet:
-            label(bullet, 98, 1084, 440, 88, 34, accent, True)
-        mascot_size = (390, 420)
-        mascot_pos = (545, 796)
+            label(bullet, 96, 1088, 484, 84, 36, accent, True)
+        mascot_size = (375, 405)
+        mascot_pos = (645, 796)
     elif layout == 2:
-        # Beat 2: Wooden-framed dark green chalkboard + teaching mascot
-        d.rounded_rectangle((66, 198, 934, 916), radius=34, fill="#8b5a2b", outline=ink, width=8)
-        d.rounded_rectangle((96, 228, 904, 886), radius=20, fill=board_bg)
-        label(title, 128, 260, 744, 270, 70, "#fffbe6", True)
+        # Beat 2: Wooden-framed dark green chalkboard with centered big equation + teaching mascot
+        d.rounded_rectangle((66, 198, 1014, 916), radius=34, fill="#8b5a2b", outline=ink, width=8)
+        d.rounded_rectangle((96, 228, 984, 886), radius=20, fill=board_bg)
+        label(title, 130, 310, 820, 250, 84, "#fffbe6", True)
         if bullet:
-            d.line((180, 558, 820, 558), fill="#ffd43b", width=5)
-            label(bullet, 128, 582, 744, 160, 50, "#ffd43b", True)
+            d.line((190, 588, 890, 588), fill="#ffd43b", width=6)
+            label(bullet, 130, 616, 820, 180, 56, "#ffd43b", True)
+        else:
+            d.line((250, 600, 830, 600), fill="#ffd43b", width=6)
+            label("คิดทีละขั้น ตามครูแก้ว!", 130, 632, 820, 130, 48, "#ffd43b", True)
         # Chalk tray accent
-        d.rounded_rectangle((600, 886, 700, 912), radius=6, fill="#f4b942", outline=ink, width=3)
-        d.rounded_rectangle((720, 892, 810, 910), radius=5, fill="#ffffff")
-        mascot_size = (390, 410)
-        mascot_pos = (520, 812)
-        d.rounded_rectangle((72, 956, 510, 1190), radius=38, fill=sticker, outline=ink, width=7)
-        label("ทีละขั้นเข้าใจง่าย!", 96, 980, 390, 180, 48, ink, True)
+        d.rounded_rectangle((650, 886, 750, 912), radius=6, fill="#f4b942", outline=ink, width=3)
+        d.rounded_rectangle((770, 892, 860, 910), radius=5, fill="#ffffff")
+        mascot_size = (380, 400)
+        mascot_pos = (630, 816)
+        d.rounded_rectangle((68, 962, 588, 1188), radius=38, fill=sticker, outline=ink, width=7)
+        label("ทีละขั้นเข้าใจง่าย!", 96, 986, 464, 178, 50, ink, True)
     else:
-        # Beat 3: Starburst answer reveal + trophy mascot + verification pill
-        _draw_starburst(d, 500, 355, 365, 270, 16, (255, 220, 52, 255))
-        label(title, 130, 232, 740, 246, 84, hdr_bg, True)
-        if bullet:
-            d.rounded_rectangle((74, 988, 926, 1190), radius=46, fill=sticker, outline=ink, width=8)
-            d.rounded_rectangle((280, 950, 720, 1022), radius=34, fill="#ffd43b", outline=ink, width=6)
-            label("ตรวจคำตอบ", 300, 954, 400, 64, 36, ink, True)
-            label(bullet, 106, 1038, 788, 128, 48, ink, True)
-        mascot_size = (340, 355)
-        mascot_pos = (330, 582)
+        # Beat 3: Starburst answer reveal + trophy mascot + verification pill (ALWAYS shown!)
+        _draw_starburst(d, 540, 355, 385, 285, 16, (255, 220, 52, 255))
+        label(title, 130, 228, 820, 254, 90, hdr_bg, True)
+        d.rounded_rectangle((68, 992, 1012, 1190), radius=46, fill=sticker, outline=ink, width=8)
+        d.rounded_rectangle((320, 950, 760, 1024), radius=34, fill="#ffd43b", outline=ink, width=6)
+        label("ตรวจคำตอบ", 340, 954, 400, 64, 36, ink, True)
+        check_line = (bullet or beat.spoken_script or title).strip()
+        for prefix in ("ตรวจคำตอบ:", "ตรวจคำตอบ :", "ตรวจคำตอบ "):
+            if check_line.startswith(prefix):
+                check_line = check_line[len(prefix):].strip()
+        label(check_line, 104, 1042, 872, 128, 48, ink, True)
+        mascot_size = (335, 350)
+        mascot_pos = (372, 588)
 
     if body is not None:
         body = ImageOps.contain(body, mascot_size, Image.Resampling.LANCZOS)
