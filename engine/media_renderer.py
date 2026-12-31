@@ -702,16 +702,43 @@ _KRUKEAW_THEMES = (
 )
 
 
-def _draw_krukeaw_badge(canvas: Image.Image, font_path: Path, x: int = 58, y: int = 58) -> None:
+def _draw_krukeaw_badge(canvas: Image.Image, font_path: Path, x: int = 54, y: int = 54) -> None:
     d = ImageDraw.Draw(canvas)
-    f_b = ImageFont.truetype(str(font_path), 46)
-    text = "ครูแก้ว"
+    f_b = ImageFont.truetype(str(font_path), 40)
+    text = "krukeaw.online"
     tw = int(f_b.getlength(text))
-    d.rounded_rectangle((x, y, x + tw + 48, y + 74), radius=24, fill="#ffffff", outline="#1b2e44", width=4)
-    d.text((x + 24, y + 6), text, font=f_b, fill="#1b2e44")
-    # Playful red double underline matching Image 4
-    d.line((x + 24, y + 62, x + tw + 22, y + 58), fill="#d93c34", width=5)
-    d.line((x + 30, y + 69, x + tw + 16, y + 65), fill="#d93c34", width=3)
+    d.rounded_rectangle((x, y, x + tw + 46, y + 68), radius=24, fill="#ffffff", outline="#1b2e44", width=4)
+    d.text((x + 23, y + 8), text, font=f_b, fill="#1b2e44")
+    # Playful red double underline matching reference sticker style
+    d.line((x + 23, y + 57, x + tw + 21, y + 53), fill="#d93c34", width=4)
+    d.line((x + 29, y + 63, x + tw + 15, y + 59), fill="#d93c34", width=3)
+
+
+def _pick_beat_pose(text: str, layout: int, seed: int) -> str:
+    """Pick 4 DISTINCT clean teacher poses across beats (never repeat the same sprite on all 4 scenes!)."""
+    t = text or ""
+    if layout == 0:
+        # Beat 0 (Stage Hook): greeting / lightbulb idea / announcement
+        pool = ("03_idea.png", "01_greeting.png", "18_announcement.png", "16_surprised.png")
+        return pool[seed % len(pool)]
+    if layout == 1:
+        # Beat 1 (Countdown "คิดในใจก่อน"): thinking / magnifying search
+        pool = ("04_thinking.png", "17_search.png")
+        return pool[seed % len(pool)]
+    if layout == 2:
+        # Beat 2 (Chalkboard teaching): topic-matched prop pose
+        if any(k in t for k in ("วงกลม", "เรขา", "สามเหลี่ยม", "มุม", "องศา", "พื้นที่", "360")):
+            return "21_geometry.png"
+        if any(k in t for k in ("เศษส่วน", "ทศนิยม")):
+            return "23_fraction.png"
+        if any(k in t for k in ("กราฟ", "สถิติ", "ข้อมูล", "แผนภูมิ")):
+            return "22_chart.png"
+        if any(k in t for k in ("คูณ", "หาร", "บวก", "ลบ", "สูตรคูณ", "คิดเลข")):
+            return "24_calculator.png"
+        return ("07_teaching.png", "12_math_problem.png")[seed % 2]
+    # Beat 3 (Starburst Answer Reveal): trophy / happy / thumbs up
+    pool = ("13_trophy.png", "05_happy.png", "06_thumbs_up.png")
+    return pool[seed % len(pool)]
 
 
 def _motion_scene(post, idx, fonts_dir, env, fps, w, h):
@@ -742,9 +769,7 @@ def _motion_scene(post, idx, fonts_dir, env, fps, w, h):
         for px in range(44 + offset, 1080, 88):
             d.ellipse((px - 10, py - 10, px + 10, py + 10), fill=dot)
 
-    _draw_krukeaw_badge(base, font, 58, 56)
-
-    body = _load_mascot(_pick_pose_for_text(title + bullet, idx, total=total_beats))
+    body = _load_mascot(_pick_beat_pose(title + bullet, layout, digest))
     if body is not None:
         body = body.crop(body.getbbox()) if body.getbbox() else body
 
@@ -780,6 +805,11 @@ def _motion_scene(post, idx, fonts_dir, env, fps, w, h):
             x2, y2 = cx + int((r - 60) * math.cos(ang)), cy + int((r - 60) * math.sin(ang))
             d.line((x1, y1, x2, y2), fill="#ffffff", width=6)
         label("3", cx - 120, cy - 120, 240, 240, 178, "#ffffff", True)
+        # Cute comic thought bubble "..." next to thinking teacher (matching reference panel 2!)
+        d.ellipse((620, 720, 742, 796), fill="#ffffff", outline=ink, width=5)
+        d.ellipse((644, 792, 668, 816), fill="#ffffff", outline=ink, width=4)
+        for bx in (656, 682, 708):
+            d.ellipse((bx - 7, 751, bx + 7, 765), fill=ink)
         d.rounded_rectangle((68, 882, 608, 1188), radius=42, fill=sticker, outline=ink, width=7)
         label(title, 96, 908, 484, 178, 52, ink, True)
         if bullet:
@@ -821,6 +851,9 @@ def _motion_scene(post, idx, fonts_dir, env, fps, w, h):
 
     if body is not None:
         body = ImageOps.contain(body, mascot_size, Image.Resampling.LANCZOS)
+
+    # Always draw top-left domain badge ON TOP so starburst/props never overlap krukeaw.online!
+    _draw_krukeaw_badge(base, font, 54, 52)
 
     # Subtitle backdrop bar for high legibility
     d.rounded_rectangle((66, 1272, 934, 1516), radius=32, fill=sticker, outline=ink, width=5)
