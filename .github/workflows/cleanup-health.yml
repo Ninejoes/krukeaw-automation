@@ -1,0 +1,68 @@
+name: Cleanup & Health Check (Manual Button)
+
+on:
+  workflow_dispatch:
+    inputs:
+      prune_artifacts:
+        description: 'Delete expired preview artifacts older than 1 day'
+        type: boolean
+        default: true
+        required: true
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  cleanup-and-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run Python syntax & asset health check
+        run: |
+          python3 - <<'PY'
+          import glob, json, os, py_compile
+          errs = 0
+          for p in sorted(glob.glob("**/*.py", recursive=True)):
+              try:
+                  py_compile.compile(p, doraise=True)
+              except Exception as exc:
+                  errs += 1
+                  print(f"SYNTAX ERROR: {p}: {exc}")
+          print(f"Python syntax errors: {errs}")
+          for h in sorted(glob.glob("history/*.json")):
+              try:
+                  data = json.load(open(h, encoding="utf-8"))
+                  print(f"History OK: {h} ({type(data).__name__}, size={os.path.getsize(h)} bytes)")
+              except Exception as exc:
+                  errs += 1
+                  print(f"HISTORY ERROR: {h}: {exc}")
+          if errs:
+              raise SystemExit(1)
+          PY
+
+      - name: Prune old artifacts (> 1 day)
+        if: inputs.prune_artifacts == true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 - <<'PY'
+          import datetime, json, os, subprocess
+          repo = os.environ["REPO"]
+          cutoff = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=1)
+          raw = subprocess.check_output(["gh", "api", f"repos/{repo}/actions/artifacts?per_page=50"], text=True)
+          arts = json.loads(raw).get("artifacts", [])
+          deleted = 0
+          for a in arts:
+              ca = a.get("created_at")
+              if not ca:
+                  continue
+              dt = datetime.datetime.fromisoformat(ca.replace("Z", "+00:00"))
+              if dt < cutoff:
+                  subprocess.run(["gh", "api", "-X", "DELETE", f"repos/{repo}/actions/artifacts/{a['id']}"], check=False)
+                  deleted += 1
+          print(f"Pruned {deleted} old artifacts (checked {len(arts)})")
+          PY

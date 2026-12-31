@@ -691,56 +691,158 @@ def _editorial_lines(canvas, text, font_path, x, y, width, height, size, color, 
         box = font.getbbox(line)
         draw.text((left, top + (step - box[3] - box[1]) / 2), line, font=font, fill=color)
 
+_KRUKEAW_THEMES = (
+    # (name, bg, dot, header_bg, sticker_fill, accent, ink, board_bg)
+    ("sunny_polka", "#fff2a8", "#f3d56b", "#d93c34", "#ffffff", "#d93c34", "#1b2e44", "#1e4b3c"),
+    ("sky_quiz", "#d8f0ff", "#b2daf5", "#2476c7", "#fffdf2", "#e85d2a", "#172d47", "#1a3f54"),
+    ("mint_chalk", "#dcf7ec", "#b3e5d0", "#1f8f6e", "#ffffff", "#e0533c", "#15322e", "#1d4a3a"),
+    ("peach_notebook", "#ffe7d6", "#f5c7a9", "#e05a2b", "#fffef8", "#1f6fb2", "#2e2018", "#2d3f38"),
+    ("lavender_fun", "#ece4ff", "#d4c3f7", "#6f42c1", "#ffffff", "#e85d2a", "#261b47", "#233a47"),
+    ("coral_party", "#ffe2e2", "#f5baba", "#c93b52", "#fffef6", "#1d6f8a", "#2f1b24", "#1e473b"),
+)
+
+
+def _draw_krukeaw_badge(canvas: Image.Image, font_path: Path, x: int = 58, y: int = 58) -> None:
+    d = ImageDraw.Draw(canvas)
+    f_b = ImageFont.truetype(str(font_path), 46)
+    text = "ครูแก้ว"
+    tw = int(f_b.getlength(text))
+    d.rounded_rectangle((x, y, x + tw + 48, y + 74), radius=24, fill="#ffffff", outline="#1b2e44", width=4)
+    d.text((x + 24, y + 6), text, font=f_b, fill="#1b2e44")
+    # Playful red double underline matching Image 4
+    d.line((x + 24, y + 62, x + tw + 22, y + 58), fill="#d93c34", width=5)
+    d.line((x + 30, y + 69, x + tw + 16, y + 65), fill="#d93c34", width=3)
+
+
 def _motion_scene(post, idx, fonts_dir, env, fps, w, h):
     from PIL import Image, ImageDraw, ImageOps
-    import math, unicodedata
+    import hashlib, math
     beat = post.beats[idx]
     font = fonts_dir / 'Kanit-Bold.ttf'
-    variant = (sum(map(ord, post.title)) + idx) % 3
+    digest = int(hashlib.sha256(f"{post.title}|{idx}".encode("utf-8")).hexdigest()[:8], 16)
+    theme_idx = (digest + datetime.now(ZoneInfo("Asia/Bangkok")).toordinal()) % len(_KRUKEAW_THEMES)
+    _, bg, dot, hdr_bg, sticker, accent, ink, board_bg = _KRUKEAW_THEMES[theme_idx]
+    total_beats = max(1, len(post.beats))
+    # Rotate layout rhythm matching Image 4: 0=stage hook, 1=countdown think, 2=chalkboard, 3=starburst answer
+    layout = idx % 4
     n = len(env)
     title = beat.headline or post.title
     bullet = (beat.bullet or '').strip()
     if bullet == title.strip():
         bullet = ''
+
     def label(*args):
         _editorial_lines(base, args[0], font, *args[1:])
-    ink, accent, edge = '#132e46','#ae3614','#fff4d5'
-    base = Image.new('RGB',(1080,1920),edge)
+
+    base = Image.new('RGB', (1080, 1920), bg)
     d = ImageDraw.Draw(base)
-    for y in range(0,1920,56):
-        d.line((0,y,1080,y),fill='#ebdbbc',width=2)
-    d.rounded_rectangle((63,295,946,754),48,fill='#183a42')
-    label('ครูแก้ว   /   คณิตคิดสนุก',100,167,800,90,46,ink)
-    label(title,108,342,786,366,98,'#fff9d4',True)
-    body = _load_mascot(_pick_pose_for_text(title+bullet,idx,total=len(post.beats)))
-    left = variant == 2
+    # Cheerful polka-dot background
+    for py in range(44, 1920, 88):
+        offset = 44 if (py // 88) % 2 else 0
+        for px in range(44 + offset, 1080, 88):
+            d.ellipse((px - 10, py - 10, px + 10, py + 10), fill=dot)
+
+    _draw_krukeaw_badge(base, font, 58, 56)
+
+    body = _load_mascot(_pick_pose_for_text(title + bullet, idx, total=total_beats))
     if body is not None:
         body = body.crop(body.getbbox()) if body.getbbox() else body
-        body = ImageOps.contain(body, (375,440))
-    label(bullet,462 if left else 95,845,438,324,54,ink,True)
+
+    mascot_pos = (0, 0)
+    mascot_size = (420, 460)
+    if layout == 0:
+        # Beat 0: Stage arch + mascot holding idea + white speech sticker bubble
+        d.arc((90, 160, 910, 980), start=180, end=360, fill=hdr_bg, width=28)
+        d.arc((122, 192, 878, 948), start=180, end=360, fill="#ffffff", width=8)
+        # Bunting flags
+        for k in range(5):
+            fx = 180 + k * 140
+            d.polygon([(fx, 148), (fx + 105, 148), (fx + 52, 224)], fill=hdr_bg if k % 2 == 0 else "#ffd43b", outline=ink)
+        # White rounded speech sticker at bottom-middle
+        d.rounded_rectangle((74, 792, 926, 1188), radius=54, fill=sticker, outline=ink, width=8)
+        label(title, 106, 818, 788, 210, 62, ink, True)
+        if bullet:
+            d.rounded_rectangle((176, 1054, 824, 1152), radius=34, fill=hdr_bg)
+            label(bullet, 200, 1062, 600, 82, 40, "#ffffff", True)
+        mascot_size = (440, 470)
+        mascot_pos = (280, 310)
+    elif layout == 1:
+        # Beat 1: Countdown pause clock ("คิดในใจก่อน" + big number)
+        d.rounded_rectangle((130, 178, 870, 316), radius=64, fill="#ffd43b", outline=ink, width=8)
+        label("คิดในใจก่อน!", 156, 188, 700, 116, 62, ink, True)
+        # Giant circular timer dial
+        cx, cy, r = 500, 610, 226
+        d.ellipse((cx - r, cy - r, cx + r, cy + r), fill="#2d86de", outline=ink, width=10)
+        d.ellipse((cx - r + 24, cy - r + 24, cx + r - 24, cy + r - 24), fill="#4ba3f7", outline="#ffffff", width=6)
+        for deg in range(0, 360, 30):
+            ang = math.radians(deg)
+            x1, y1 = cx + int((r - 40) * math.cos(ang)), cy + int((r - 40) * math.sin(ang))
+            x2, y2 = cx + int((r - 60) * math.cos(ang)), cy + int((r - 60) * math.sin(ang))
+            d.line((x1, y1, x2, y2), fill="#ffffff", width=6)
+        label("3", cx - 120, cy - 120, 240, 240, 178, "#ffffff", True)
+        d.rounded_rectangle((74, 880, 560, 1188), radius=42, fill=sticker, outline=ink, width=7)
+        label(title, 98, 902, 440, 178, 48, ink, True)
+        if bullet:
+            label(bullet, 98, 1084, 440, 88, 34, accent, True)
+        mascot_size = (390, 420)
+        mascot_pos = (545, 796)
+    elif layout == 2:
+        # Beat 2: Wooden-framed dark green chalkboard + teaching mascot
+        d.rounded_rectangle((66, 198, 934, 916), radius=34, fill="#8b5a2b", outline=ink, width=8)
+        d.rounded_rectangle((96, 228, 904, 886), radius=20, fill=board_bg)
+        label(title, 128, 260, 744, 270, 70, "#fffbe6", True)
+        if bullet:
+            d.line((180, 558, 820, 558), fill="#ffd43b", width=5)
+            label(bullet, 128, 582, 744, 160, 50, "#ffd43b", True)
+        # Chalk tray accent
+        d.rounded_rectangle((600, 886, 700, 912), radius=6, fill="#f4b942", outline=ink, width=3)
+        d.rounded_rectangle((720, 892, 810, 910), radius=5, fill="#ffffff")
+        mascot_size = (390, 410)
+        mascot_pos = (520, 812)
+        d.rounded_rectangle((72, 956, 510, 1190), radius=38, fill=sticker, outline=ink, width=7)
+        label("ทีละขั้นเข้าใจง่าย!", 96, 980, 390, 180, 48, ink, True)
+    else:
+        # Beat 3: Starburst answer reveal + trophy mascot + verification pill
+        _draw_starburst(d, 500, 355, 365, 270, 16, (255, 220, 52, 255))
+        label(title, 130, 232, 740, 246, 84, hdr_bg, True)
+        if bullet:
+            d.rounded_rectangle((74, 988, 926, 1190), radius=46, fill=sticker, outline=ink, width=8)
+            d.rounded_rectangle((280, 950, 720, 1022), radius=34, fill="#ffd43b", outline=ink, width=6)
+            label("ตรวจคำตอบ", 300, 954, 400, 64, 36, ink, True)
+            label(bullet, 106, 1038, 788, 128, 48, ink, True)
+        mascot_size = (340, 355)
+        mascot_pos = (330, 582)
+
+    if body is not None:
+        body = ImageOps.contain(body, mascot_size, Image.Resampling.LANCZOS)
+
+    # Subtitle backdrop bar for high legibility
+    d.rounded_rectangle((66, 1272, 934, 1516), radius=32, fill=sticker, outline=ink, width=5)
+
     chunks = _split_subtitle_chunks(beat.spoken_script) or ['']
     weights = [max(1, len(c)) for c in chunks]
     ends = np.cumsum(weights) * n / sum(weights)
     last = -1
     for frame in range(n):
         t = frame / fps
-        part = min(len(chunks)-1, int(np.searchsorted(ends, frame, side='right')))
+        part = min(len(chunks) - 1, int(np.searchsorted(ends, frame, side='right')))
         if part != last:
             layer = base.copy()
-            _editorial_lines(layer, chunks[part], font, 96, 1290, 804, 222, 48, ink, True)
+            _editorial_lines(layer, chunks[part], font, 96, 1292, 804, 206, 46, ink, True)
             last = part
         out = layer.copy()
         pen = ImageDraw.Draw(out)
         if body is not None:
-            out.paste(body,(70 if left else 539,785+int(11*math.sin(t*3))),body)
-        for k in range(5):
-            x = 123+k*158
-            pen.rounded_rectangle((x,1207,x+135,1226),8,fill=accent if k < 5*(frame+1)/n else '#cfbf9e')
-        pen.rectangle((100, 1550, 100 + int(794 * (idx + (frame+1)/n) / len(post.beats)), 1555), fill=accent)
+            bob = int(10 * math.sin(t * 3.2))
+            out.paste(body, (mascot_pos[0], mascot_pos[1] + bob), body)
+        for k in range(total_beats):
+            px = 100 + k * int(794 / total_beats)
+            pw = max(16, int(794 / total_beats) - 14)
+            pen.rounded_rectangle((px, 1546, px + pw, 1560), 7, fill=accent if k <= idx else '#d2c8b0')
         if (w, h) != out.size:
-            wide = Image.new('RGB', (w,h), edge)
-            small = ImageOps.contain(out, (w,h))
-            wide.paste(small, ((w-small.width)//2, (h-small.height)//2))
+            wide = Image.new('RGB', (w, h), bg)
+            small = ImageOps.contain(out, (w, h))
+            wide.paste(small, ((w - small.width) // 2, (h - small.height) // 2))
             out = wide
         yield out.tobytes()
 
