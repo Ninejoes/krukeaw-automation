@@ -671,7 +671,7 @@ def render_krukeaw_reel(*, post: KruKeawPost, fonts_dir: Path, work_dir: Path, o
     for idx, beat in enumerate(post.beats):
         wav = work_dir / f"beat_{idx:02d}.wav"
         dur = synthesize_thai_voice(beat.spoken_script, wav)
-        n_f = max(fps, int(round((dur + (0.10 if idx < len(post.beats) - 1 else 0.30)) * fps)))
+        n_f = max(fps, int(round((dur + (1.25 if idx == 0 else 0.20 if idx < len(post.beats) - 1 else 0.60)) * fps)))
         env = _extract_env(wav, n_f, fps)
         pad_wav = work_dir / f"beat_aligned_{idx:02d}.wav"
         subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(wav), "-af", f"apad=whole_dur={n_f / fps:.4f}", "-ar", "44100", "-ac", "2", str(pad_wav)], check=True)
@@ -827,7 +827,11 @@ def render_krukeaw_reel(*, post: KruKeawPost, fonts_dir: Path, work_dir: Path, o
         base_rgb = np.asarray(canvas.convert("RGB"), dtype=np.uint8)
 
         # Dynamic chunked Tilted Subtitle Sticker Pill placed per layout!
-        chunks = _split_subtitle_chunks(beat.spoken_script)
+        chunks = _split_subtitle_chunks(beat.spoken_script) or [""]
+        # Estimate reading time from visible Thai characters, excluding the silent tail.
+        import unicodedata
+        weights = [max(4, sum(1 for c in part if not c.isspace() and not unicodedata.combining(c))) for part in chunks]
+        ends = np.cumsum(weights) * (max(1, round(dur * fps)) / sum(weights))
         sub_frames = []
         sub_max_w = 560 if layout == "speech_bubble_quiz" else 900
         for ch in chunks:
@@ -835,7 +839,7 @@ def render_krukeaw_reel(*, post: KruKeawPost, fonts_dir: Path, work_dir: Path, o
             _draw_black_sticker_pill(f_copy, pill_cx, pill_cy, ch, font_b, font_size=40 if layout == "speech_bubble_quiz" else 44, max_w=sub_max_w, angle=pill_ang, fill_color=pill_col)  # type: ignore[arg-type]
             sub_frames.append(np.asarray(f_copy.convert("RGB"), dtype=np.uint8))
 
-        beat_specs.append({"n_f": len(env), "sub_frames": sub_frames, "base": base_rgb})
+        beat_specs.append({"n_f": len(env), "ends": ends, "sub_frames": sub_frames, "base": base_rgb})
 
     concat_txt = work_dir / "concat.txt"
     concat_txt.write_text("\n".join(f"file '{p.resolve()}'" for p in aligned_wavs), encoding="utf-8")
@@ -864,7 +868,7 @@ def render_krukeaw_reel(*, post: KruKeawPost, fonts_dir: Path, work_dir: Path, o
             last = None
             for lf in range(n_f):
                 prog = lf / max(1, n_f - 1)
-                s_idx = min(len(sub_frames) - 1, int(prog * len(sub_frames)))
+                s_idx = min(len(sub_frames) - 1, int(np.searchsorted(spec["ends"], lf, side="right")))
                 cur = sub_frames[s_idx]
                 if prev_tail is not None and lf < fade_frames:
                     cf = (lf + 1) / float(fade_frames + 1)
