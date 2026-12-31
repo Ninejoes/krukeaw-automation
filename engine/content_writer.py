@@ -245,7 +245,7 @@ def _episode_to_post(ep: dict[str, Any]) -> KruKeawPost:
         KruKeawBeat(b[0], clean_cut(b[1], 22), clean_cut(b[2], 70), clean_cut(b[3], 90), clean_cut(b[4], 185))
         for b in ep["beats"]
     ]
-    tags = list(ep.get("hashtags") or ["#ครูแก้ว", "#คณิตศาสตร์สนุก", "#เกมคณิตศาสตร์", "#คิดเลขเร็ว", "#ใบงานฟรี"])[:5]
+    tags = list(ep.get("hashtags") or ["#ครูแก้ว", "#คณิตประถม", "#เทคนิคคิดลัด", "#ติวสอบ", "#เรียนเลข"])[:5]
     bullets = list(ep["bullets"])
     caption = (
         f"💙 {ep['title']}\n\n"
