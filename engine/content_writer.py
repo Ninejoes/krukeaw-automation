@@ -257,8 +257,7 @@ def _episode_to_post(ep: dict[str, Any]) -> KruKeawPost:
         f"💙 {ep['title']}\n\n"
         f"{ep['summary']}\n\n"
         f"• {bullets[0]}\n• {bullets[1]}\n• {bullets[2]}\n\n"
-        "👇 ลิงก์เกมและใบงานฟรีของครูแก้วอยู่ในคอมเมนต์แรกนะคะ!\n\n"
-        + " ".join(tags)
+        + " ".join(tags[:3])
     )
     return KruKeawPost(
         title=ep["title"],
@@ -290,7 +289,7 @@ def select_next_krukeaw_post(
             "คุณคือ 'ครูแก้ว' คุณครูคณิตศาสตร์ใจดี สนุก เข้าใจง่าย ของเพจ 'ครูแก้ว - สนุกกับคณิต' (เว็บ krukeaw.online) "
             "เขียนบทโพสต์/คลิปสั้น 4 Beats (hook, step1, step2, cta) ภาษาไทยอบอุ่น เป็นกันเอง เสียงผู้หญิงลงท้าย 'ค่ะ / นะคะ' "
             "สอนทริคคิดเลขเร็ว ตารางสูตรคูณ ป.1–ม.3 เกมคณิต ใบงานฟรี หรือคำถามชวนคิดที่เฉลยชัดเจนถูกต้อง 100% "
-            "ห้ามใส่ลิงก์ URL ในแคปชัน (ให้บอกดูลิงก์ในคอมเมนต์แรก) และใส่ hashtags **ครบ 5 อันพอดี** ตอบเป็น JSON เท่านั้น: "
+            "ตั้งชื่อด้วยโจทย์จริง ระบุระดับชั้น เลขและหน่วยให้ครบ แคปชันต้องมีวิธีคิดและเฉลยที่ตรวจย้อนกลับแล้ว จบด้วยวิธีตรวจคำตอบ ห้ามชวนคลิกหรือใส่ URL ใช้ 2-3 แฮชแท็กเฉพาะเรื่อง ตอบเป็น JSON เท่านั้น "
             '{"title":"...","category":"...","summary":"...","bullets":["1","2","3"],"hashtags":["#ครูแก้ว","#คณิตศาสตร์สนุก",...],"caption":"...","beats":[{"beat_id":"hook","tag":"...","headline":"...","bullet":"...","spoken_script":"..."}]}'
         )
         avoid = "\n".join(list(posted_titles or [])[:8])
@@ -299,6 +298,8 @@ def select_next_krukeaw_post(
             if (topic_prompt and topic_prompt.strip())
             else f"วันนี้{day_th}ที่ {today_th}\nหมวดรอบนี้ ({slot_cat}): {slot_desc}\nห้ามซ้ำหัวข้อเหล่านี้:\n{avoid}"
         )
+        style = ("เปิดด้วยคำตอบผิดแล้วหาจุดผิด", "ใช้ของใกล้ตัวอธิบายทีละขั้น", "เทียบวิธีคิดสองแบบกับโจทย์เดียว")[(now_bkk.toordinal() + {"07:00": 0, "15:30": 1, "20:00": 2}.get(slot_time, 0)) % 3]
+        prompt += f"\nรูปแบบบทและภาพ {style} ให้ภาพแต่ละขั้นแสดงสมการหรือจำนวนที่กำลังอธิบาย"
         obj = _call_gemini_json(sys_p, prompt, key)
         if obj and obj.get("title") and len(obj.get("beats") or []) >= 4:
             title = str(obj["title"]).strip()
@@ -310,12 +311,11 @@ def select_next_krukeaw_post(
                         break
                     if dtag not in raw_tags:
                         raw_tags.append(dtag)
-                tags = raw_tags[:5]
-                cap = re.sub(r"https?://\S+", "", str(obj.get("caption", ""))).strip()
-                if "คอมเมนต์แรก" not in cap:
-                    cap = f"{cap}\n\n👇 ลิงก์เกมและใบงานฟรีอยู่ในคอมเมนต์แรกนะคะ!"
-                if "#" not in cap:
-                    cap = f"{cap}\n\n{' '.join(tags)}"
+                tags = list(dict.fromkeys(raw_tags))[:3]
+                cap = re.sub(r"https?://\S+|#\S+", "", str(obj.get("caption") or "")).strip()
+                if not cap:
+                    cap = title + "\n" + str(obj.get("summary") or "")
+                cap += "\n\n" + " ".join(tags)
                 beats = [
                     KruKeawBeat(
                         beat_id=str(b.get("beat_id", f"b{i}")),
@@ -339,4 +339,6 @@ def select_next_krukeaw_post(
                     )
 
     fresh = [ep for ep in KRUKEAW_EPISODES if re.sub(r"\s+", "", ep["title"].lower())[:28] not in posted]
-    return _episode_to_post(random.choice(fresh or KRUKEAW_EPISODES))
+    if not fresh:
+        raise RuntimeError("No unused math lesson available; skipping duplicate")
+    return _episode_to_post(random.choice(fresh))
