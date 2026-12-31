@@ -340,5 +340,34 @@ def select_next_krukeaw_post(
 
     fresh = [ep for ep in KRUKEAW_EPISODES if re.sub(r"\s+", "", ep["title"].lower())[:28] not in posted]
     if not fresh:
+        # Build an original, checkable lesson offline when the API and library are exhausted.
+        seed = now_bkk.toordinal() * 3 + {"07:00": 0, "15:30": 1, "20:00": 2}.get(slot_time, 0)
+        for offset in range(720):
+            n = (seed + offset) % 720
+            a, b = 12 + n // 24, 2 + (n // 3) % 8
+            if n % 3 == 0:
+                title = f"{b} กล่อง กล่องละ {a} แท่ง รวมกี่แท่ง?"
+                hint = f"แยก {a} เป็น 10 กับ {a-10} แล้วคูณทีละส่วน"
+                work = f"{10*b} + {(a-10)*b} = {a*b} แท่ง"
+                check = f"{a*b} ÷ {b} = {a} แท่งต่อกล่อง"
+            elif n % 3 == 1:
+                title = f"ส้ม {a*b} ผล แบ่งเท่ากัน {b} คน ได้คนละกี่ผล?"
+                hint = f"ลองหาเลขที่คูณ {b} แล้วได้ {a*b}"
+                work = f"{a*b} ÷ {b} = {a} ผลต่อคน"
+                check = f"{a} × {b} = {a*b} ผล ครบพอดี"
+            else:
+                title = f"มี {a} บาท จ่ายไป {b} บาท เหลือเท่าไร?"
+                hint = f"ลองลบ 10 ก่อน แล้วบวกคืน {10-b} บาท"
+                work = f"{a-10} + {10-b} = {a-b} บาท"
+                check = f"{a-b} + {b} = {a} บาท เท่าเงินตั้งต้น"
+            if re.sub(r"\s+", "", title.lower())[:28] in posted:
+                continue
+            return _episode_to_post(dict(
+                title=title, category="คณิตในชีวิตประจำวัน", summary="คิดในใจก่อนดูเฉลยนะคะ",
+                bullets=[hint, work, check], hashtags=["#ครูแก้ว", "#คิดเลขในใจ"],
+                beats=[(bid, label, line, "", line.replace("÷", "หาร").replace("×", "คูณ").replace("=", "เท่ากับ").replace("+", "บวก"))
+                       for bid, label, line in zip(("hook", "step1", "step2", "cta"),
+                                                   ("ลองคิดดู", "คำใบ้", "เฉลย", "ตรวจย้อนกลับ"),
+                                                   (title, hint, work, check))]))
         raise RuntimeError("No unused math lesson available; skipping duplicate")
     return _episode_to_post(random.choice(fresh))
