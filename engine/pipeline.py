@@ -58,7 +58,10 @@ def _prepare_discussion(item, history, publishing):
     question = choices[(now.toordinal() + slot) % len(choices)]
     if any(mark in closing for mark in ("?", "？", "ไหม", "หรือเปล่า", "อย่างไรบ้าง", "ยังไงบ้าง")) or re.search(r"บทสวด|คาถา|อธิษฐาน", item.title + str(getattr(item, "category", ""))):
         question = ""
-    if question and key(question) not in key(caption) and not caption.rstrip().endswith(("?", "？")):
+    # Ignore URLs and hashtags when detecting an existing discussion prompt.
+    prose = re.sub(r"https?://\S+|#\S+", "", caption).strip()
+    asked = re.search(r"[?？]|(?:ไหม|มั้ย|หรือเปล่า|อย่างไร|ยังไง|แบบไหน|วิธีไหน|เท่าไร|เท่าไหร่|ใครบ้าง|ตรงไหน)(?:กัน|บ้าง|ดี|นะ|ครับ|คะ|ค่ะ|จ๊ะ|จ้ะ)*\s*$", prose, re.MULTILINE)
+    if question and not asked and key(question) not in key(caption):
         if len(closing) + len(question) < 180:
             closing += " " + question
         body, sep, tags = caption.partition("\n#")
