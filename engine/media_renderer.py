@@ -806,8 +806,8 @@ def _motion_scene(post, idx, fonts_dir, env, fps, w, h):
         label("ทีละขั้นเข้าใจง่าย!", 96, 986, 464, 178, 50, ink, True)
     else:
         # Beat 3: Starburst answer reveal + trophy mascot + verification pill (ALWAYS shown!)
-        _draw_starburst(d, 540, 355, 385, 285, 16, (255, 220, 52, 255))
-        label(title, 130, 228, 820, 254, 90, hdr_bg, True)
+        _draw_starburst(d, 540, 355, 415, 305, 16, (255, 220, 52, 255))
+        label(title, 220, 232, 640, 246, 68, hdr_bg, True)
         d.rounded_rectangle((68, 992, 1012, 1190), radius=46, fill=sticker, outline=ink, width=8)
         d.rounded_rectangle((320, 950, 760, 1024), radius=34, fill="#ffd43b", outline=ink, width=6)
         label("ตรวจคำตอบ", 340, 954, 400, 64, 36, ink, True)
