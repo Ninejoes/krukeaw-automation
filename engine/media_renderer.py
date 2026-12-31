@@ -522,8 +522,20 @@ def render_krukeaw_photo_card(*, post: KruKeawPost, fonts_dir: Path, output_path
     return output_path
 
 
+_GEMINI_TTS_CIRCUIT_OPEN = False
+
+
+def reset_gemini_tts_circuit() -> None:
+    """Reset per-run Gemini TTS HTTP 429 circuit breaker (used by tests)."""
+    global _GEMINI_TTS_CIRCUIT_OPEN
+    _GEMINI_TTS_CIRCUIT_OPEN = False
+
+
 def _synthesize_gemini_tts_female(text: str, out_raw: Path, api_key: str) -> bool:
     """Natural human-like Thai female teacher voice via Gemini 3.8 Flash TTS (Aoede)."""
+    global _GEMINI_TTS_CIRCUIT_OPEN
+    if _GEMINI_TTS_CIRCUIT_OPEN:
+        return False
     model = os.environ.get("GEMINI_TTS_MODEL", "gemini-3.8-flash-tts").strip()
     voice = os.environ.get("GEMINI_TTS_VOICE", GEMINI_TTS_VOICE).strip() or GEMINI_TTS_VOICE
     style = (
@@ -575,10 +587,11 @@ def _synthesize_gemini_tts_female(text: str, out_raw: Path, api_key: str) -> boo
                         out_raw.write_bytes(raw_bytes)
                         time.sleep(1.5)
                         return True
-            if "requests per day" in resp.text or "per_day" in resp.text:
-                logger.warning("Gemini TTS daily quota reached; falling back to female Edge-TTS.")
+            if resp.status_code == 429 or "requests per day" in resp.text or "per_day" in resp.text:
+                _GEMINI_TTS_CIRCUIT_OPEN = True
+                logger.warning("Gemini TTS HTTP %s quota limit — circuit breaker OPEN; switching remaining beats directly to female Edge-TTS.", resp.status_code)
                 return False
-            if resp.status_code in (429, 500, 502, 503, 504) and attempt < 2:
+            if resp.status_code in (500, 502, 503, 504) and attempt < 2:
                 time.sleep(4 * (attempt + 1))
                 continue
             logger.warning("Gemini TTS HTTP %s: %s", resp.status_code, resp.text[:160])
