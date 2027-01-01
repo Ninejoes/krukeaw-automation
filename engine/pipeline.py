@@ -6,7 +6,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from engine.content_writer import select_next_krukeaw_post
+from engine.content_writer import ensure_five_seo_hashtags, select_next_krukeaw_post
 from engine.fb_publisher import publish_fb_photo_post, publish_fb_reel
 from engine.history_store import load_posted_titles, record_posted_item
 
@@ -131,6 +131,11 @@ def run_publish_pipeline(
 
     if mode == "reel":
         post = _prepare_discussion(post, posted_titles, publish)
+    from dataclasses import replace as _replace
+    post = _replace(
+        post,
+        caption=ensure_five_seo_hashtags(post.caption, title=post.title, category=post.category),
+    )
     with tempfile.TemporaryDirectory(prefix="krukeaw-") as tmp_str:
         work_dir = Path(tmp_str)
         duration = "0.0s"

@@ -754,6 +754,30 @@ def _pick_beat_pose(text: str, layout: int, seed: int) -> str:
     return pool[seed % len(pool)]
 
 
+def _draw_math_sticker(d: ImageDraw.ImageDraw, cx: int, cy: int, symbol: str, font_path: Path, fill: str, ink: str) -> None:
+    """Draws a bold comic floating badge prop (%, ฿, ÷, IQ) matching the puzzle topic."""
+    f_sym = ImageFont.truetype(str(font_path), 58)
+    d.ellipse((cx - 56 + 6, cy - 56 + 8, cx + 56 + 6, cy + 56 + 8), fill=ink)
+    d.ellipse((cx - 56, cy - 56, cx + 56, cy + 56), fill=fill, outline=ink, width=7)
+    tw = f_sym.getlength(symbol)
+    d.text((cx - tw / 2, cy - 38), symbol, font=f_sym, fill="#ffffff")
+
+
+def _pick_puzzle_symbol(text: str) -> str:
+    t = (text or "").lower()
+    if "%" in t or "ลด" in t or "เปอร์เซ็นต์" in t:
+        return "%"
+    if "บาท" in t or "บ." in t or "ซื้อ" in t or "แถม" in t:
+        return "฿"
+    if "หาร" in t or "÷" in t or "แบ่ง" in t:
+        return "÷"
+    if "คูณ" in t or "×" in t:
+        return "×"
+    if "iq" in t or "ปริศนา" in t:
+        return "IQ"
+    return "?"
+
+
 def _motion_scene(post, idx, fonts_dir, env, fps, w, h):
     from PIL import Image, ImageDraw, ImageOps
     import hashlib, math
@@ -763,7 +787,7 @@ def _motion_scene(post, idx, fonts_dir, env, fps, w, h):
     theme_idx = (digest + datetime.now(ZoneInfo("Asia/Bangkok")).toordinal()) % len(_KRUKEAW_THEMES)
     _, bg, dot, hdr_bg, sticker, accent, ink, board_bg = _KRUKEAW_THEMES[theme_idx]
     total_beats = max(1, len(post.beats))
-    # Rotate layout rhythm matching Image 4: 0=stage hook, 1=countdown think, 2=chalkboard, 3=starburst answer
+    # Rotate layout rhythm: 0=stage hook + stamp, 1=ANIMATED 3-2-1 countdown, 2=chalkboard trick, 3=confetti starburst reveal
     layout = idx % 4
     n = len(env)
     title = beat.headline or post.title
@@ -786,74 +810,77 @@ def _motion_scene(post, idx, fonts_dir, env, fps, w, h):
     if body is not None:
         body = body.crop(body.getbbox()) if body.getbbox() else body
 
+    puzzle_sym = _pick_puzzle_symbol(f"{post.title} {title}")
     mascot_pos = (0, 0)
     mascot_size = (420, 460)
     if layout == 0:
-        # Beat 0: Stage arch + mascot holding idea + full-width white speech sticker bubble
-        d.arc((90, 160, 990, 980), start=180, end=360, fill=hdr_bg, width=28)
+        # Beat 0: Stage arch + bunting + "90% ตอบผิด!" comic sticker + puzzle symbol props + speech bubble
+        d.arc((90, 160, 990, 980), start=180, end=360, fill=hdr_bg, width=30)
         d.arc((122, 192, 958, 948), start=180, end=360, fill="#ffffff", width=8)
-        # Bunting flags
         for k in range(5):
             fx = 185 + k * 145
             d.polygon([(fx, 148), (fx + 105, 148), (fx + 52, 224)], fill=hdr_bg if k % 2 == 0 else "#ffd43b", outline=ink)
-        # White rounded speech sticker at bottom-middle
-        d.rounded_rectangle((68, 790, 1012, 1186), radius=54, fill=sticker, outline=ink, width=8)
-        label(title, 102, 824, 876, 220, 70, ink, True)
+        # Floating topic props on left & right of stage
+        _draw_math_sticker(d, 168, 520, puzzle_sym, font, hdr_bg, ink)
+        _draw_math_sticker(d, 912, 500, "?", font, "#f59e0b", ink)
+        # Punchy hook badge ribbon overlapping top-right of speech bubble
+        d.rounded_rectangle((68 + 8, 790 + 10, 1012 + 8, 1186 + 10), radius=54, fill=ink)
+        d.rounded_rectangle((68, 790, 1012, 1186), radius=54, fill=sticker, outline=ink, width=9)
+        hook_tag = (beat.tag or "90% ตอบผิด!").strip()[:16]
+        f_ht = ImageFont.truetype(str(font), 38)
+        htw = int(f_ht.getlength(hook_tag)) + 56
+        d.rounded_rectangle((540 - htw // 2, 742, 540 + htw // 2, 816), radius=34, fill="#d93c34", outline=ink, width=7)
+        d.text((540 - f_ht.getlength(hook_tag) / 2, 750), hook_tag, font=f_ht, fill="#ffffff")
+        label(title, 102, 834, 876, 210, 70, ink, True)
         if bullet:
-            d.rounded_rectangle((164, 1058, 916, 1152), radius=34, fill=hdr_bg)
-            label(bullet, 192, 1066, 696, 80, 42, "#ffffff", True)
+            d.rounded_rectangle((148, 1058, 932, 1152), radius=34, fill=hdr_bg, outline=ink, width=5)
+            label(bullet, 180, 1066, 720, 80, 40, "#ffffff", True)
         mascot_size = (440, 470)
-        mascot_pos = (320, 310)
+        mascot_pos = (320, 298)
     elif layout == 1:
-        # Beat 1: Countdown pause clock ("คิดในใจก่อน" + big number)
-        d.rounded_rectangle((130, 178, 950, 316), radius=64, fill="#ffd43b", outline=ink, width=8)
+        # Beat 1: LIVE ANIMATED 3 -> 2 -> 1 countdown dial (drawn per-frame below!)
+        d.rounded_rectangle((124 + 6, 178 + 8, 956 + 6, 316 + 8), radius=64, fill=ink)
+        d.rounded_rectangle((124, 178, 956, 316), radius=64, fill="#ffd43b", outline=ink, width=9)
         label("คิดในใจก่อน!", 156, 188, 768, 116, 62, ink, True)
-        # Giant circular timer dial
-        cx, cy, r = 540, 610, 226
-        d.ellipse((cx - r, cy - r, cx + r, cy + r), fill="#2d86de", outline=ink, width=10)
-        d.ellipse((cx - r + 24, cy - r + 24, cx + r - 24, cy + r - 24), fill="#4ba3f7", outline="#ffffff", width=6)
-        for deg in range(0, 360, 30):
-            ang = math.radians(deg)
-            x1, y1 = cx + int((r - 40) * math.cos(ang)), cy + int((r - 40) * math.sin(ang))
-            x2, y2 = cx + int((r - 60) * math.cos(ang)), cy + int((r - 60) * math.sin(ang))
-            d.line((x1, y1, x2, y2), fill="#ffffff", width=6)
-        label("3", cx - 120, cy - 120, 240, 240, 178, "#ffffff", True)
-        # Cute comic thought bubble "..." next to thinking teacher (matching reference panel 2!)
-        d.ellipse((620, 720, 742, 796), fill="#ffffff", outline=ink, width=5)
-        d.ellipse((644, 792, 668, 816), fill="#ffffff", outline=ink, width=4)
-        for bx in (656, 682, 708):
-            d.ellipse((bx - 7, 751, bx + 7, 765), fill=ink)
-        d.rounded_rectangle((68, 882, 608, 1188), radius=42, fill=sticker, outline=ink, width=7)
+        d.rounded_rectangle((68 + 7, 882 + 8, 608 + 7, 1188 + 8), radius=42, fill=ink)
+        d.rounded_rectangle((68, 882, 608, 1188), radius=42, fill=sticker, outline=ink, width=8)
         label(title, 96, 908, 484, 178, 52, ink, True)
         if bullet:
             label(bullet, 96, 1088, 484, 84, 36, accent, True)
         mascot_size = (375, 405)
         mascot_pos = (645, 796)
     elif layout == 2:
-        # Beat 2: Wooden-framed dark green chalkboard with centered big equation + teaching mascot
-        d.rounded_rectangle((66, 198, 1014, 916), radius=34, fill="#8b5a2b", outline=ink, width=8)
+        # Beat 2: Wooden-framed dark green chalkboard + yellow "ทริคคิดไว!" ribbon + chalk/eraser tray
+        d.rounded_rectangle((66 + 8, 198 + 10, 1014 + 8, 916 + 10), radius=34, fill=ink)
+        d.rounded_rectangle((66, 198, 1014, 916), radius=34, fill="#8b5a2b", outline=ink, width=9)
         d.rounded_rectangle((96, 228, 984, 886), radius=20, fill=board_bg)
-        label(title, 130, 310, 820, 250, 84, "#fffbe6", True)
+        # Yellow chalk trick badge centered on top frame
+        d.rounded_rectangle((330, 162, 750, 236), radius=34, fill="#ffd43b", outline=ink, width=7)
+        label("ทริคคิดไว!", 350, 168, 380, 62, 38, ink, True)
+        label(title, 130, 290, 820, 240, 80, "#fffbe6", True)
+        # Golden chalk downward arrow between equation & punchline
+        d.polygon([(526, 542), (554, 542), (554, 594), (576, 594), (540, 634), (504, 594), (526, 594)], fill="#ffd43b")
         if bullet:
-            d.line((190, 588, 890, 588), fill="#ffd43b", width=6)
-            label(bullet, 130, 616, 820, 180, 56, "#ffd43b", True)
+            label(bullet, 130, 648, 820, 190, 56, "#ffd43b", True)
         else:
-            d.line((250, 600, 830, 600), fill="#ffd43b", width=6)
-            label("คิดทีละขั้น ตามครูแก้ว!", 130, 632, 820, 130, 48, "#ffd43b", True)
-        # Chalk tray accent
-        d.rounded_rectangle((650, 886, 750, 912), radius=6, fill="#f4b942", outline=ink, width=3)
-        d.rounded_rectangle((770, 892, 860, 910), radius=5, fill="#ffffff")
+            label("คิดทีละขั้น ตามครูแก้ว!", 130, 648, 820, 130, 48, "#ffd43b", True)
+        # Chalk tray props
+        d.rounded_rectangle((650, 884, 750, 912), radius=6, fill="#f4b942", outline=ink, width=4)
+        d.rounded_rectangle((770, 892, 860, 910), radius=5, fill="#ffffff", outline=ink, width=2)
         mascot_size = (380, 400)
         mascot_pos = (630, 816)
-        d.rounded_rectangle((68, 962, 588, 1188), radius=38, fill=sticker, outline=ink, width=7)
-        label("ทีละขั้นเข้าใจง่าย!", 96, 986, 464, 178, 50, ink, True)
+        d.rounded_rectangle((68 + 6, 962 + 8, 588 + 6, 1188 + 8), radius=38, fill=ink)
+        d.rounded_rectangle((68, 962, 588, 1188), radius=38, fill=sticker, outline=ink, width=8)
+        label("เข้าใจทันที!", 96, 986, 464, 178, 52, ink, True)
     else:
-        # Beat 3: Starburst answer reveal + trophy mascot + verification pill (ALWAYS shown!)
-        _draw_starburst(d, 540, 355, 415, 305, 16, (255, 220, 52, 255))
-        label(title, 220, 232, 640, 246, 68, hdr_bg, True)
-        d.rounded_rectangle((68, 992, 1012, 1190), radius=46, fill=sticker, outline=ink, width=8)
-        d.rounded_rectangle((320, 950, 760, 1024), radius=34, fill="#ffd43b", outline=ink, width=6)
-        label("ตรวจคำตอบ", 340, 954, 400, 64, 36, ink, True)
+        # Beat 3: Double starburst answer reveal + trophy mascot + verification pill + animated confetti below!
+        _draw_starburst(d, 540, 355, 442, 326, 16, (217, 60, 52, 255))
+        _draw_starburst(d, 540, 355, 405, 298, 16, (255, 220, 52, 255))
+        label(title, 200, 224, 680, 260, 68, hdr_bg, True)
+        d.rounded_rectangle((68 + 8, 992 + 10, 1012 + 8, 1190 + 10), radius=46, fill=ink)
+        d.rounded_rectangle((68, 992, 1012, 1190), radius=46, fill=sticker, outline=ink, width=9)
+        d.rounded_rectangle((310, 948, 770, 1024), radius=34, fill="#ffd43b", outline=ink, width=7)
+        label("ตรวจคำตอบ", 336, 954, 408, 64, 38, ink, True)
         check_line = (bullet or beat.spoken_script or title).strip()
         for prefix in ("ตรวจคำตอบ:", "ตรวจคำตอบ :", "ตรวจคำตอบ "):
             if check_line.startswith(prefix):
@@ -869,14 +896,17 @@ def _motion_scene(post, idx, fonts_dir, env, fps, w, h):
     _draw_krukeaw_badge(base, font, 54, 52)
 
     # Subtitle backdrop bar for high legibility
-    d.rounded_rectangle((66, 1272, 934, 1516), radius=32, fill=sticker, outline=ink, width=5)
+    d.rounded_rectangle((66, 1272, 934, 1516), radius=32, fill=sticker, outline=ink, width=6)
 
     chunks = _split_subtitle_chunks(beat.spoken_script) or ['']
     weights = [max(1, len(c)) for c in chunks]
     ends = np.cumsum(weights) * n / sum(weights)
+    f_cd = ImageFont.truetype(str(font), 188)
     last = -1
+    confetti_cols = ("#ff595e", "#ffca3a", "#8ac926", "#1982c4", "#6a4c93")
     for frame in range(n):
         t = frame / fps
+        prog = frame / float(max(1, n - 1))
         part = min(len(chunks) - 1, int(np.searchsorted(ends, frame, side='right')))
         if part != last:
             layer = base.copy()
@@ -884,6 +914,48 @@ def _motion_scene(post, idx, fonts_dir, env, fps, w, h):
             last = part
         out = layer.copy()
         pen = ImageDraw.Draw(out)
+
+        # Live animated 3 -> 2 -> 1 countdown dial on Beat 1!
+        if layout == 1:
+            cx, cy, r = 540, 610, 228
+            pen.ellipse((cx - r + 8, cy - r + 10, cx + r + 8, cy + r + 10), fill=ink)
+            pen.ellipse((cx - r, cy - r, cx + r, cy + r), fill="#1d68b8", outline=ink, width=10)
+            pen.ellipse((cx - r + 24, cy - r + 24, cx + r - 24, cy + r - 24), fill="#4ba3f7", outline="#ffffff", width=6)
+            # Sweeping golden countdown arc shrinking from 360 -> 0 deg
+            sweep_end = -90 + max(4, int(360 * (1.0 - prog)))
+            pen.arc((cx - r + 12, cy - r + 12, cx + r - 12, cy + r - 12), start=-90, end=sweep_end, fill="#ffd43b", width=18)
+            for deg in range(0, 360, 30):
+                ang = math.radians(deg)
+                x1, y1 = cx + int((r - 40) * math.cos(ang)), cy + int((r - 40) * math.sin(ang))
+                x2, y2 = cx + int((r - 60) * math.cos(ang)), cy + int((r - 60) * math.sin(ang))
+                pen.line((x1, y1, x2, y2), fill="#ffffff", width=6)
+            digit = "3" if prog < 0.34 else ("2" if prog < 0.67 else "1")
+            local_p = (prog % 0.335) / 0.335
+            dy_pop = int(-14 * math.sin(min(1.0, local_p * 3.5) * math.pi))
+            dw = f_cd.getlength(digit)
+            pen.text((cx - dw / 2 + 5, cy - 118 + dy_pop + 6), digit, font=f_cd, fill=ink)
+            pen.text((cx - dw / 2, cy - 118 + dy_pop), digit, font=f_cd, fill="#ffffff")
+            # Animated thought bubble dots ("." -> ".." -> "...")
+            pen.ellipse((620, 720, 742, 796), fill="#ffffff", outline=ink, width=5)
+            pen.ellipse((644, 792, 668, 816), fill="#ffffff", outline=ink, width=4)
+            n_dots = 1 + int(t * 2.5) % 3
+            for di, bx in enumerate((656, 682, 708)):
+                if di < n_dots:
+                    pen.ellipse((bx - 7, 751, bx + 7, 765), fill=ink)
+
+        # Animated falling celebration confetti on Beat 3 (Answer Reveal)!
+        if layout == 3:
+            for ci in range(18):
+                cx_p = (ci * 67 + int(38 * math.sin(t * 2.8 + ci))) % 1020 + 30
+                cy_p = int((ci * 97 + t * (190 + (ci % 4) * 45)) % 920)
+                col_c = confetti_cols[ci % len(confetti_cols)]
+                pen.polygon([
+                    (cx_p, cy_p),
+                    (cx_p + 18, cy_p + 8),
+                    (cx_p + 10, cy_p + 24),
+                    (cx_p - 8, cy_p + 16),
+                ], fill=col_c, outline=ink)
+
         if body is not None:
             bob = int(10 * math.sin(t * 3.2))
             out.paste(body, (mascot_pos[0], mascot_pos[1] + bob), body)
